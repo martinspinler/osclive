@@ -181,12 +181,13 @@ SL1602CtrlsMasters_raw1394: RawControlDict = {
     "recallEqAndDyn":     SLBit(54, 1),
     "recallAuxMix":       SLBit(54, 2),
     "recallFaders":       SLBit(54, 3),
-    "FxA->pre1/2":        SLBit(42, 2),
-    "FxB->pre1/2":        SLBit(42, 3),
-    "aux1->pre1/2":       SLBit(44, 0),
-    "aux2->pre1/2":       SLBit(44, 1),
-    "aux3->pre1/2":       SLBit(44, 2),
-    "aux4->pre1/2":       SLBit(44, 3),
+    # Source of the bus: 0 = pre, 1 = post
+    "fxa->post":          SLBit(42, 2),
+    "fxb->post":          SLBit(42, 3),
+    "aux1->post":         SLBit(44, 0),
+    "aux2->post":         SLBit(44, 1),
+    "aux3->post":         SLBit(44, 2),
+    "aux4->post":         SLBit(44, 3),
 }
 
 SL1602CtrlsIn_uc: UCControlDict = {
