@@ -93,6 +93,7 @@ class MidiAdapter(AbstractAdapter):
         self._in_buffer: list[int] = []
         self._portin.callback = self._input_callback  # type: ignore[method-assign]
 
+        # Link ID request, used just to check that the mixer responds
         self.write([0xf0, 0x33, 0xf7])
         self._read(10)
 
