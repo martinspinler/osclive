@@ -11,7 +11,7 @@ The OSC interface can be adapted by various GUI clients.
 Currently the *osclive* server is tested on [StudioLive 16.0.2](https://legacy.presonus.com/products/StudioLive-16.0.2) FireWire version,
 but maybe it can be expanded to other models.
 
-Osclive implements two backends for communication with mixer:
+Osclive implements these backends for communication with mixer:
 
 1. Universal Control client:
 
@@ -23,20 +23,38 @@ Osclive implements two backends for communication with mixer:
      Connects to the mixer over raw1394 library and directly accesses mixer configuration registers.
      The pyraw1394 library is currently Linux only, but works also on ARM (tested on RPi4-CM with PCIe FireWire adapter).
 
-Both backend methods are reverse-engineered, so not all features of the original control application can be used,
+3. MIDI port
+
+     Uses the same protocol as the direct access over FireWire, but transfers it as SysEx messages over a MIDI port.
+
+All backend methods are reverse-engineered, so not all features of the original control application can be used,
 but the main functionality is supported and stable.
 
 # Setup
 
-Install this Python package as usual:
+Python 3.12 or newer is required. Install this Python package including the optional dependencies:
 
-`pip install --user https://github.com/martinspinler/osclive`
+`pip install --user "osclive[dev] @ git+https://github.com/martinspinler/osclive"`
 
-For the raw1394 backend you need also to install [pyraw1394](https://github.com/martinspinler/pyraw1394) library.
+The optional dependencies are needed by the FireWire and MIDI backends
+([pyraw1394](https://github.com/martinspinler/pyraw1394), mido, python-rtmidi) and by the configuration file (PyYAML).
+For the UC backend without a configuration file the basic package is sufficient:
+
+`pip install --user git+https://github.com/martinspinler/osclive`
 
 Run `osclive` main script (your Python bin folder should be already in PATH env var).
+The backend is selected by a parameter:
 
-For the UC backend use the `-u addr` parameter, where `addr` is the IP address of the server running Universal Control application.
+| Command           | Backend                                                                                      |
+|-------------------|----------------------------------------------------------------------------------------------|
+| `osclive`         | FireWire (raw1394)                                                                           |
+| `osclive -u HOST` | Universal Control, `HOST` is the address of the computer running the application             |
+| `osclive -m PORT` | MIDI, `PORT` is the name of the MIDI port or its part                                        |
+
+Names of the channels shown in the client can be set in a YAML file, which is loaded by the `-c FILE` parameter.
+See [osclive-config-example.yaml](osclive-config-example.yaml).
+
+The server listens on all network interfaces and has no authentication, so run it only in a trusted network.
 
 # Client
 
@@ -51,3 +69,71 @@ The *osclive* server broadcasts a Zeroconf service info, if your client doesn't 
 ![Screenshot 1](https://github.com/martinspinler/osclive/releases/download/v0.1.0/osclive-touchosc-tab-channel.png)
 
 ![Screenshot 2](https://github.com/martinspinler/osclive/releases/download/v0.1.0/osclive-touchosc-tab-sends.png)
+
+# OSC interface
+
+The server uses OSC 1.0 framing over TCP (each packet is preceded by its size as a 32-bit big-endian integer), port 4301.
+
+The current state is sent to the client after it connects. Each change is then sent to all clients,
+including the one which made it. The same addresses are used in both directions.
+
+## Channels
+
+`/channel/<channel>/<control>`
+
+The set of channels depends on the mixer model. StudioLive 16.0.2 has these:
+
+| Channels          | Description                 |
+|-------------------|-----------------------------|
+| `ch1` - `ch8`     | Mono inputs 1 - 8           |
+| `ch9` - `ch12`    | Stereo inputs 9/10 - 15/16  |
+| `aux1` - `aux4`   | Aux buses                   |
+| `fxa`, `fxb`      | FX buses                    |
+| `main`            | Main mix                    |
+
+Values are numbers in the range from 0 to 1, switches use just 0 and 1.
+
+| Controls                                                        | Description                               |
+|-----------------------------------------------------------------|-------------------------------------------|
+| `gain`, `pan`                                                   | Fader and panorama (0.5 = center)         |
+| `aux1` - `aux4`, `fxa`, `fxb`                                   | Sends                                     |
+| `mute`, `solo`, `post`, `phantom`, `phase`, `firewire`, `toMain` | Switches                                |
+| `linkedpan`                                                     | Panorama of linked channels (not in UC)   |
+| `linkstereo`                                                    | Stereo link (stereo inputs only)          |
+| `hpf`, `hpffreq`                                                | High-pass filter: enable, frequency       |
+| `gate`, `gatethresh`                                            | Gate: enable, threshold                   |
+| `comp`, `compauto`, `complimit`                                 | Compressor switches: enable, auto, limit  |
+| `compthresh`, `compratio`, `compresponse`, `compgain`           | Compressor parameters                     |
+| `eqlow`, `eqmid`, `eqhigh`                                      | Equalizer: enable band                    |
+| `eqlowfreq`, `eqmidfreq`, `eqhighfreq`                          | Equalizer: frequency                      |
+| `eqlowgain`, `eqmidgain`, `eqhighgain`                          | Equalizer: gain                           |
+| `eqlowshelf`, `eqmidhiq`, `eqhighshelf`                         | Equalizer: shelf / high Q switches        |
+
+Actions, executed by a message with any value:
+
+| Control      | Description                           |
+|--------------|---------------------------------------|
+| `panreset`   | Set the panorama to center            |
+| `peak_reset` | Reset the held peak (inputs only)     |
+
+Sent only by the server:
+
+| Control         | Description                                                       |
+|-----------------|-------------------------------------------------------------------|
+| `level`, `peak` | Input level and its held peak, integer from 0 to 16 (inputs only) |
+| `label`         | Name of the channel from the configuration file                   |
+
+## Graphic equalizer
+
+| Address                                    | Description                                     |
+|--------------------------------------------|-------------------------------------------------|
+| `/channel/geq0/1` - `/channel/geq0/31`     | Bands from 20 Hz to 20 kHz, 0 to 1 (0.5 = flat) |
+| `/channel/geq0/enable`                     | Enable                                          |
+| `/channel/geq0/reset`                      | Action: set all bands to flat                   |
+
+## Other
+
+| Address            | Description                                                              |
+|--------------------|--------------------------------------------------------------------------|
+| `/init`            | Request to send the current state again, without arguments                |
+| `/connection_ping` | Sent by the server, alternates true and false while the mixer is connected |
