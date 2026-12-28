@@ -141,6 +141,12 @@ Universal Control map to it regularly:
 It was derived by comparing the known positions, not from the firmware (DICE only
 passes these messages). It is useful to find or check the position of others.
 
+Positions found this way and confirmed on the mixer:
+
+- FX B to aux1-4 (masters IDs 78-81): bytes 51.2, 51.3, 50.0 and 50.1. The panel
+  switches all four at once, but they work separately when written by the host.
+- Stereo link of a channel (ID 54): byte 114, bit 2. Checked on channels 9-12.
+
 ## MIDI configuration
 
 Request `54`, response `54`, write `53`. Byte 0 is `F0`. The positions were
@@ -160,6 +166,7 @@ otherwise.
 | 18, 19 | CC number of the FX A mute *(not checked)*                           |
 | 20, 21 | CC number of the FX B mute *(not checked)*                           |
 | 25     | Bit 0: MIDI source, 0 = MIDI In, 1 = FireWire                        |
+| 26     | Only in the response: garbage, the byte 26 of the previous response  |
 
 ## Getting the other firmware
 
