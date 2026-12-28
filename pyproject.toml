@@ -2,6 +2,7 @@
 name = "osclive"
 description = "OSC server for PreSonus StudioLive"
 version = "0.3.0"
+requires-python = ">=3.12"
 authors = [
     { name = "Martin Spinler", email = "martin.spinler@gmail.com" }
 ]
