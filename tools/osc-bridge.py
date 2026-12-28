@@ -66,15 +66,15 @@ def main() -> None:
 
             while True:
                 try:
-                    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                    s.connect((args.tcp_host, args.tcp_port))
+                    s = socket.create_connection((args.tcp_host, args.tcp_port), timeout=5)
+                    s.settimeout(None)
                     with lock:
                         tcp_sock[0] = s
                     log(f"Bridge: connected to osclive at "
                         f"{args.tcp_host}:{args.tcp_port}")
                     return s
-                except ConnectionRefusedError:
-                    log("Bridge: osclive not available, retrying in 2s...")
+                except OSError as e:
+                    log(f"Bridge: osclive not available ({e}), retrying in 2s...")
                     time.sleep(2)
 
     def send_tcp(data: bytes) -> None:
