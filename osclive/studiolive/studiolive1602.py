@@ -102,7 +102,7 @@ SL1602CtrlsFx_raw1394: RawControlDict = {
 
 SL1602CtrlsMidiConfig_raw1394: RawControlDict = {
     "control_mode":     SLShortInt(3),
-    "channel":          SLNibblePair(5, SLTypeInt),
+    "channel":          SLNibblePair(4, SLTypeInt),
     "pc_ch_scene":      SLShortInt(7),
     "pc_ch_fxa":        SLShortInt(9),
     "pc_ch_fxb":        SLShortInt(11),
