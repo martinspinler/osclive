@@ -340,11 +340,13 @@ class SL1602Info_raw1394(RawStudioLiveDevice, StudioLive1602Base):
     status_modified = {
         f"modified_{ch}": f"{ch}" for ch in [
             *[f"ch{n+1}" for n in range(12)],
+            *[f"aux{n+1}" for n in range(4)],
             *[f"fx{n}" for n in range(2)],
             *[f"fx{chr(ord('a') + n)}" for n in range(2)],
             *[f"geq{n}" for n in range(1)],
             "main",
             "masters",
+            "midicfg",
             "_faders",
         ]
     }
