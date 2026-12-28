@@ -143,8 +143,12 @@ passes these messages). It is useful to find or check the position of others.
 
 Positions found this way and confirmed on the mixer:
 
+- FX A to aux1-4 (masters IDs 72-75): byte 52, bits 0-3.
 - FX B to aux1-4 (masters IDs 78-81): bytes 51.2, 51.3, 50.0 and 50.1. The panel
-  switches all four at once, but they work separately when written by the host.
+  switches all four at once, for FX A too, but they work separately when written
+  by the host.
+- Pre/post of the buses (masters), 0 = pre, 1 = post: aux1-4 in byte 44, bits 0-3,
+  FX A and FX B in byte 42, bits 2 and 3.
 - Stereo link of a channel (ID 54): byte 114, bit 2. Checked on channels 9-12.
 
 ## MIDI configuration
