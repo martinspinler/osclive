@@ -58,6 +58,10 @@ class AbstractAdapter():
     def read(self, num_bytes: int) -> list[int]:
         raise NotImplementedError
 
+    def flush(self) -> None:
+        """Drop all pending responses"""
+        raise NotImplementedError
+
 
 class PortNotFoundError(SystemError):
     pass
@@ -100,6 +104,9 @@ class MidiAdapter(AbstractAdapter):
     def read(self, num_bytes: int) -> list[int]:
         return self._read()
 
+    def flush(self) -> None:
+        self._in_buffer.clear()
+
     def _read(self, timeout: float = 2) -> list[int]:
         tm = time.time() + timeout
 
@@ -122,7 +129,12 @@ class Raw1394Adapter(AbstractAdapter):
     def __init__(self) -> None:
         self._handle = raw1394.Raw1394()
 
-        # Clean internal data register (from previous communication)
+        # Clean responses from previous communication
+        self.flush()
+
+    def flush(self) -> None:
+        # Each read pops one whole response from the queue in the FW chip,
+        # 0xfe in the first byte means the queue is empty.
         retries = 0
         while self._recv_msg(0x01, True)[0] != 0xfe and retries < 100:
             retries += 1
@@ -173,6 +185,9 @@ class SLRawBackend(SLBackend):
         try:
             if self._adapter is None:
                 raise SystemError("No raw1394, maybe StudioLive unexpectedly disconected?")
+            # A late response to some previous timed out request would be
+            # considered as the response to this one (and so on for all next).
+            self._adapter.flush()
             self._adapter.write(write_data)
             if read_bytes > 0:
                 data = self._adapter.read(read_bytes)
