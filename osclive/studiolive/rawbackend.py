@@ -145,8 +145,8 @@ class Raw1394Adapter(AbstractAdapter):
             rd = list(self._handle.read(ra, aligned_bytes))
             i += 1
             time.sleep(0.002 if i < 8 else 0.1)
-        if i > 15:
-            raise Exception("recv_msg - transfer error: 0xFE in the first byte (%d times)" % i)
+        if rd[0] == 0xfe and not allow_fail:
+            raise SystemError("recv_msg - transfer error: 0xFE in the first byte (%d times)" % i)
         return rd
 
 
@@ -176,6 +176,9 @@ class SLRawBackend(SLBackend):
             self._adapter.write(write_data)
             if read_bytes > 0:
                 data = self._adapter.read(read_bytes)
+        except RuntimeError as e:
+            # raw1394 reports failed read by the RuntimeError
+            raise SystemError(f"Transfer failed: {e}") from e
         finally:
             self.lock.release()
 
@@ -185,7 +188,8 @@ class SLRawBackend(SLBackend):
         cmd = [0xf0] + cmd + [0xf7]
         length += 2
         data = self._transceive_msg(cmd, (length + 2))
-        assert data[1:len(status) + 1] == status, f"StudioLive: unexpected status for cmd {cmd} expected {status}, got {data[1:len(status) + 1]}"
+        if data[1:len(status) + 1] != status:
+            raise SystemError(f"StudioLive: unexpected status for cmd {h(cmd)}: expected {h(status)}, got {h(data[1:len(status) + 1])}")
         #assert data[length + 1] == 0xf7, "StudioLive: no EOF byte for cmd %x, %x" % (cmd[1], data[length+1])
         #assert len(data) == (length + len(status))
         return data[1+len(status):len(status) + length-1]
@@ -193,9 +197,10 @@ class SLRawBackend(SLBackend):
     def _write_data(self, cmd: list[int], status: Optional[int] = None) -> None:
         cmd = [0xf0] + cmd + [0xf7]
         data = self._transceive_msg(cmd, 1)
-        if status:
-            assert data[1] == status, "StudioLive: unexpected status for cmd %x: expected %x, got %x" % (cmd[0], status, data[1])
-        assert data[2] == 0xf7, "StudioLive: no EOF byte for cmd %x" % (cmd[1])
+        if status and data[1] != status:
+            raise SystemError("StudioLive: unexpected status for cmd %x: expected %x, got %x" % (cmd[1], status, data[1]))
+        if data[2] != 0xf7:
+            raise SystemError("StudioLive: no EOF byte for cmd %x" % (cmd[1]))
 
     def _write_raw(self, cmd: list[int]) -> None:
         cmd = [0xf0] + cmd + [0xf7]
