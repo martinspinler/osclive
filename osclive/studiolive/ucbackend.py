@@ -51,7 +51,10 @@ class SLUcBackend(SLBackend):
             return n - len(s)
 
         while remaining() > 0:
-            s += self.connection.recv(remaining())
+            data = self.connection.recv(remaining())
+            if not data:
+                raise ConnectionError("Connection closed by Universal Control")
+            s += data
         return s
 
     def readmsg(self) -> bytes:
@@ -79,6 +82,8 @@ class SLUcBackend(SLBackend):
         self.update_thread.start()
 
         while not self._connect_event.is_set():
+            if not self.update_thread.is_alive():
+                raise ConnectionError("Can't connect to Universal Control")
             time.sleep(0.1)
 
     def update(self, message_header: bytes, message_body: bytes) -> None:
@@ -151,7 +156,11 @@ class SLUcBackend(SLBackend):
     def update_process(self) -> None:
         assert self.connection
         while not self._stop_event.is_set():
-            message = self.readmsg()
+            try:
+                message = self.readmsg()
+            except OSError as e:
+                print("StudioLive: connection lost:", e)
+                break
             self.update(message[:12], message[12:])
 
     def set_control(self, ch: SLChannel, control: str, value: SLValue) -> None:
