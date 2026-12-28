@@ -267,7 +267,7 @@ SL1602CtrlsMasters_uc: UCControlDict = {
     "srec_mute":      68,
     "srec_fx":        69,
     "srec_geq":       70,
-    "srec_pots":      70,
+    "srec_pots":      71,
     "fxa->aux1":      72,
     "fxa->aux2":      73,
     "fxa->aux3":      74,
