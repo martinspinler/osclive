@@ -1,6 +1,8 @@
 #!/usr/bin/python
 
 import argparse
+import runpy
+import sys
 from pathlib import Path
 from dataclasses import dataclass
 
@@ -404,6 +406,7 @@ def main():
 
     argp = argparse.ArgumentParser()
     argp.add_argument("-o", "--output", help="Output file", default=filename)
+    argp.add_argument("-p", "--page", help="Python file with an additional page", action="append", default=[], metavar="FILE")
     args = argp.parse_args()
 
     frame = (0, 0, dim.SW, dim.SH)
@@ -420,6 +423,12 @@ def main():
         ("misc",      "Misc", createPageMisc),
         ("equalizer", "Equalizer", createPageEqualizer),
     ]
+    # Let the external pages import helpers from this script
+    sys.modules["topyg"] = sys.modules[__name__]
+    for filename in args.page:
+        ext = runpy.run_path(filename)
+        pages_cfg.append((*ext["PAGE"], ext["createPage"]))
+
     for name, text, initfn in pages_cfg:
         page = pager.createElement(CT.GROUP, name, None)
         page.createTabProperties(text, colors.gray)
