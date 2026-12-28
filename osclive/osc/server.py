@@ -1,5 +1,7 @@
+import sys
 import time
 import socket
+import struct
 import socketserver
 import threading
 
@@ -22,6 +24,9 @@ type OscValue = Union[int, float, str, bytes, bool]
 DispatchedOscCb = Any
 
 
+SEND_TIMEOUT = 1  # seconds
+
+
 class TCPOSCRequestHandler(socketserver.BaseRequestHandler):
     server: "TCPOSCServer"  # type: ignore[assignment]
 
@@ -38,6 +43,13 @@ class TCPOSCRequestHandler(socketserver.BaseRequestHandler):
         # RLock (reentrant): bundle() may call send_bundle() -> send_msg()
         # while already holding the lock in the same thread.
         self._send_lock = threading.RLock()
+
+        # Don't use settimeout(): it would apply to recv() of an idle client too
+        if sys.platform == "win32":
+            timeout = struct.pack("I", SEND_TIMEOUT * 1000)
+        else:
+            timeout = struct.pack("ll", SEND_TIMEOUT, 0)
+        self.request.setsockopt(socket.SOL_SOCKET, socket.SO_SNDTIMEO, timeout)
 
     def _recv(self, size: int) -> bytes:
         recv = bytes()
@@ -115,8 +127,14 @@ class TCPOSCRequestHandler(socketserver.BaseRequestHandler):
         # Caller must hold self._send_lock.
         try:
             self.request.sendall(msg.size.to_bytes(length=4, byteorder='big') + msg.dgram)
-        except Exception:
-            pass
+        except OSError:
+            # Client is gone or doesn't read its data. The message may be sent
+            # partially, so the stream isn't usable anymore. The shutdown wakes
+            # up the handler thread, which does the cleanup.
+            try:
+                self.request.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
 
 
 class DispatchedOSCRequestHandler(TCPOSCRequestHandler):
