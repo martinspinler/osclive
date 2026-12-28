@@ -133,7 +133,7 @@ class SLClientHandler(DispatchedOSCRequestHandler):
             f = list(self.sl.channels["geq0"].ctrls.keys())
             index = f.index(ctrl) - f.index("20Hz")
 
-            if index <= 31:
+            if index >= 0:
                 self.send_message("/channel/%s/%d" % (channel, index + 1), value)
             if ctrl in ["enable"]:
                 self.send_message("/channel/%s/%s" % (channel, ctrl), value)
