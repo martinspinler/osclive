@@ -266,8 +266,14 @@ class SLRawBackend(SLBackend):
             if isinstance(ch.info, RawInputChannel):
                 control = "gain"
                 b = ch.info.index
-                value = _val_from_nibble_pair(data[b * 2: b * 2 + 2], SLTypeGain)
+                nibbles = data[b * 2: b * 2 + 2]
+                value = _val_from_nibble_pair(nibbles, SLTypeGain)
                 self._update_control(ch, control, value)
+
+                # Keep raw data in sync: set_control writes the whole channel
+                if ch.raw:
+                    pos = ch.info.ctrls[control].byte - ch.info.offset
+                    ch.raw[pos:pos + 2] = nibbles
 
     def _update_channel(self, ch: RawChannel, data: list[int]) -> None:
         handled = False
