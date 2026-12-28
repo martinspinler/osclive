@@ -141,6 +141,26 @@ Universal Control map to it regularly:
 It was derived by comparing the known positions, not from the firmware (DICE only
 passes these messages). It is useful to find or check the position of others.
 
+## MIDI configuration
+
+Request `54`, response `54`, write `53`. Byte 0 is `F0`. The positions were
+checked by changing the values in the MIDI menu of the mixer, unless marked
+otherwise.
+
+| Bytes  | Meaning                                                              |
+|--------|----------------------------------------------------------------------|
+| 3      | Control mode, 0-2                                                    |
+| 4, 5   | MIDI channel of output levels (CC), **from 0**: 0 = channel 1, 15 = channel 16 |
+| 7      | Program change channel for scenes, 0-15                              |
+| 9      | Program change channel for FX A, 0-15                                |
+| 11     | Program change channel for FX B *(not checked)*                      |
+| 12, 13 | CC number of the main output level *(not checked)*                   |
+| 14, 15 | CC number of the FX A output level                                   |
+| 16, 17 | CC number of the FX B output level *(not checked)*                   |
+| 18, 19 | CC number of the FX A mute *(not checked)*                           |
+| 20, 21 | CC number of the FX B mute *(not checked)*                           |
+| 25     | Bit 0: MIDI source, 0 = MIDI In, 1 = FireWire                        |
+
 ## Getting the other firmware
 
 Not tried yet:
