@@ -366,6 +366,10 @@ class SLRawBackend(SLBackend):
 
     def set_control(self, ch: SLChannel, control: str, value: SLValue) -> None:
         assert isinstance(ch, RawChannel)
+        if len(ch.raw) != ch.info.length:
+            print("StudioLive: Channel %s is not loaded yet, request ignored" % ch.name)
+            return
+
         pos = ch.info.ctrls[control]
         b = pos.byte - ch.info.offset
         if isinstance(pos, SLNibblePair):
@@ -397,27 +401,29 @@ class SLRawBackend(SLBackend):
 
     def connect_hw(self, wait: bool = True) -> None:
         self._adapter = None
-        while not self._adapter:
+        while not self._adapter and not self._stop_event.is_set():
             try:
                 if self._midi:
                     self._adapter = MidiAdapter(self._midi)
                 else:
                     self._adapter = Raw1394Adapter()
                 self.init_data()
-            except SystemError:
-                print("Device not found, trying again in 5 secs...")
-                time.sleep(5)
-            except RuntimeError:
-                print("Device not responding, trying again in 5 secs...")
-                time.sleep(5)
+            except (SystemError, RuntimeError) as e:
+                # The adapter is not usable without successfully loaded data
+                self._adapter = None
+                print("Device not found or not responding, trying again in 5 secs...", e)
+                if wait:
+                    self._stop_event.wait(5)
             except Exception:
+                self._adapter = None
                 print("Unexpected error:", sys.exc_info()[0])
                 raise
 
             if not wait:
                 break
 
-        print("StudioLive: connected")
+        if self._adapter:
+            print("StudioLive: connected")
 
     def init_data(self) -> None:
         if isinstance(self._adapter, MidiAdapter) and self._adapter._passive:
