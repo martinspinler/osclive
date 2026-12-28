@@ -66,7 +66,7 @@ class SLMockBackend(SLBackend):
 
         # Build channels matching StudioLive 16.0.2 layout
         self.channels: dict[str, SLChannel] = {
-            **{f"ch{i + 1}": SLChannel(f"ch{i + 1}", _make_ctrls()) for i in range(12)},
+            **{f"ch{i + 1}": SLChannel(f"ch{i + 1}", _make_ctrls({"linkstereo": 0} if i >= 8 else None)) for i in range(12)},
             **{f"aux{i + 1}": SLChannel(f"aux{i + 1}", _make_ctrls()) for i in range(4)},
             "fxa": SLChannel("fxa", _make_ctrls()),
             "fxb": SLChannel("fxb", _make_ctrls()),

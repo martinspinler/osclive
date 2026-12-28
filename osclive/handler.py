@@ -17,7 +17,6 @@ class SLClientHandler(DispatchedOSCRequestHandler):
         super().setup()
 
         channels = self.sl.channels
-        self.channel_ctrls = channels["ch1"].ctrls
 
         self.inputs = [n for n in channels if re.match("^ch", n)]
         self.auxs = [n for n in channels if re.match("^aux", n)]
@@ -45,7 +44,7 @@ class SLClientHandler(DispatchedOSCRequestHandler):
 
     def init_dispatcher(self) -> None:
         for channel in self.all_channels:
-            for control in self.channel_ctrls:
+            for control in self.sl.channels[channel].ctrls:
                 self.map(f"/channel/{channel}/{control}", self.channel_control_handler, channel, control)
 
             for control in ["panreset", "peak_reset"]:
@@ -72,7 +71,7 @@ class SLClientHandler(DispatchedOSCRequestHandler):
 
     def init(self) -> None:
         for ch in self.all_channels:
-            for ctrl in self.channel_ctrls:
+            for ctrl in self.sl.channels[ch].ctrls:
                 value = self.sl.get_control(ch, ctrl)
                 if value is None:
                     self.send_message("/channel/%s/%s" % (ch, ctrl), 0)

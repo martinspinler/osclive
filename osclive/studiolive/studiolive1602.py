@@ -90,6 +90,12 @@ SL1602CtrlsIn_raw1394: RawControlDict = {
     "toMain":           SLBit(113, 3)
 }
 
+# Only channels 9/10 - 15/16
+SL1602CtrlsStereoIn_raw1394: RawControlDict = {
+    **SL1602CtrlsIn_raw1394,
+    "linkstereo":       SLBit(114, 2),
+}
+
 SL1602CtrlsGeq_raw1394: RawControlDict = {
     "enable":          SLBit(4, 0),
     **{s: SLNibblePair(i*2 + 5) for s, i in zip(SL1602EqFreqs, range(len(SL1602EqFreqs)))},
@@ -308,7 +314,7 @@ SL1602Channels_uc = {
 
 SL1602Channels_raw1394 = {
     **{"ch%d"  % (i+1): RawInputChannel(i, SL1602CtrlsIn_raw1394,    1) for i in range(8)},
-    **{"ch%d"  % (i+1): RawInputChannel(i, SL1602CtrlsIn_raw1394,    2) for i in range(8, 12)},
+    **{"ch%d"  % (i+1): RawInputChannel(i, SL1602CtrlsStereoIn_raw1394, 2) for i in range(8, 12)},
     **{"aux%d" % (i+1): RawInputChannel(i+12, SL1602CtrlsIn_raw1394, 1) for i in range(4)},
     "main":     RawInputChannel(16, SL1602CtrlsIn_raw1394, 2),
     "fxa":      RawInputChannel(17, SL1602CtrlsIn_raw1394),
