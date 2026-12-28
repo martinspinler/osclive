@@ -34,6 +34,8 @@ def main() -> None:
     # reader thread picks up the new socket without coordination.
     tcp_sock: list[socket.socket | None] = [None]
     lock = threading.Lock()
+    # Held for the whole reconnect, so only one thread at a time does it
+    connect_lock = threading.Lock()
 
     def log(msg: str) -> None:
         print(msg, flush=True)
@@ -42,19 +44,38 @@ def main() -> None:
         if args.debug:
             print(msg, flush=True)
 
-    def connect_tcp() -> socket.socket:
-        while True:
-            try:
-                s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                s.connect((args.tcp_host, args.tcp_port))
-                with lock:
-                    tcp_sock[0] = s
-                log(f"Bridge: connected to osclive at "
-                    f"{args.tcp_host}:{args.tcp_port}")
-                return s
-            except ConnectionRefusedError:
-                log("Bridge: osclive not available, retrying in 2s...")
-                time.sleep(2)
+    def connect_tcp(failed: socket.socket | None = None) -> socket.socket:
+        """Replace the failed socket by a new connection.
+
+        Both threads detect the failure on their own. The second one gets the
+        connection made by the first one, instead of opening another.
+        """
+        with connect_lock:
+            with lock:
+                current = tcp_sock[0]
+            if current is not None and current is not failed:
+                return current
+
+            if failed is not None:
+                try:
+                    # Wakes up the other thread blocked in recv()
+                    failed.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                failed.close()
+
+            while True:
+                try:
+                    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                    s.connect((args.tcp_host, args.tcp_port))
+                    with lock:
+                        tcp_sock[0] = s
+                    log(f"Bridge: connected to osclive at "
+                        f"{args.tcp_host}:{args.tcp_port}")
+                    return s
+                except ConnectionRefusedError:
+                    log("Bridge: osclive not available, retrying in 2s...")
+                    time.sleep(2)
 
     def send_tcp(data: bytes) -> None:
         """Send a length-prefixed OSC packet to osclive, reconnecting on failure."""
@@ -63,12 +84,13 @@ def main() -> None:
             s = tcp_sock[0]
         if s is None:
             s = connect_tcp()
-        try:
-            s.sendall(framed)
-        except OSError:
-            log("Bridge: TCP send error, reconnecting...")
-            s = connect_tcp()
-            s.sendall(framed)
+        while True:
+            try:
+                s.sendall(framed)
+                return
+            except OSError:
+                log("Bridge: TCP send error, reconnecting...")
+                s = connect_tcp(s)
 
     def tcp_to_udp(udp_sock: socket.socket) -> None:
         """Forward TCP (length-prefixed) -> UDP (raw OSC) to all clients."""
@@ -85,7 +107,7 @@ def main() -> None:
                     raise ConnectionError("TCP closed")
             except OSError:
                 log("Bridge: TCP connection lost, reconnecting...")
-                connect_tcp()
+                connect_tcp(s)
                 buf = b""
                 continue
 
