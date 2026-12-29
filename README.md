@@ -62,7 +62,10 @@ The recommended client is [TouchOSC](https://hexler.net/touchosc).
 
 You can generate layout for TouchOSC by script located in `tools/topyg.py`.
 Additional pages can be loaded from external Python files by the `--page FILE` argument.
-The script needs just the [tosclib](https://github.com/AlbertoV5/tosclib) Python library.
+The script needs the [tosclib](https://github.com/AlbertoV5/tosclib) Python library, which is installed by the `tosc` optional dependencies.
+In the cloned repository run:
+
+`pip install -e ".[tosc]"`
 
 The *osclive* server broadcasts a Zeroconf service info, if your client doesn't support Zeroconf, use the TCP protocol with OSC 1.0 framing and port 4301.
 

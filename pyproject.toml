@@ -19,6 +19,11 @@ dev = [
     "python-rtmidi",
     "mido",
 ]
+# TouchOSC layout generator (tools/topyg.py)
+tosc = [
+    "tosclib",
+    "pyparsing",  # Missing in the tosclib dependencies
+]
 
 [project.scripts]
 osclive = "osclive.__main__:main"
