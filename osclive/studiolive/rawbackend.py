@@ -184,14 +184,16 @@ class SLRawBackend(SLBackend):
         data: list[int] = []
 
         try:
-            if self._adapter is None:
+            # The update thread can replace it during the transfer
+            adapter = self._adapter
+            if adapter is None:
                 raise SystemError("No raw1394, maybe StudioLive unexpectedly disconected?")
             # A late response to some previous timed out request would be
             # considered as the response to this one (and so on for all next).
-            self._adapter.flush()
-            self._adapter.write(write_data)
+            adapter.flush()
+            adapter.write(write_data)
             if read_bytes > 0:
-                data = self._adapter.read(read_bytes)
+                data = adapter.read(read_bytes)
         except RuntimeError as e:
             # raw1394 reports failed read by the RuntimeError
             raise SystemError(f"Transfer failed: {e}") from e
