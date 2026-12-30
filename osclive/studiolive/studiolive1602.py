@@ -214,6 +214,11 @@ def channel_value_text(control: str, value: float) -> str | None:
     return fn(_raw_value(value)) if fn else None
 
 
+def geq_value_text(value: float) -> str:
+    """Gain of the graphic equalizer band in dB, short to fit to its narrow fader."""
+    return "%+.1f" % ((_raw_value(value) - 128) / 8) if _raw_value(value) != 128 else "0"
+
+
 @dataclass(frozen=True)
 class FxParam:
     """Parameter of an effect: its label, format of the value and the curve.

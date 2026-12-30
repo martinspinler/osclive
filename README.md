@@ -137,6 +137,7 @@ Sent only by the server:
 | Address                                    | Description                                     |
 |--------------------------------------------|-------------------------------------------------|
 | `/channel/geq0/1` - `/channel/geq0/31`     | Bands from 20 Hz to 20 kHz, 0 to 1 (0.5 = flat) |
+| `/channel/geq0/1/value` - `/channel/geq0/31/value` | Gain of the band in dB as a text without the unit (`+3.5`), sent only by the server |
 | `/channel/geq0/enable`                     | Enable                                          |
 | `/channel/geq0/reset`                      | Action: set all bands to flat                   |
 

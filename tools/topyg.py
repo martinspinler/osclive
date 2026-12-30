@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import math
 import runpy
 import sys
 from pathlib import Path
@@ -535,20 +536,52 @@ def createPageMisc(p, frame):
         createTextLabel(p, (0, h-28, w, 24), f"/channel/{ch}/label", ch, **small)
 
 
+def createNoteRuler(p, frame, x1k, pitch):
+    """Notes at their positions between the bands of the graphic equalizer
+
+    x1k is the center of the band 1 kHz, pitch the distance of the bands (1/10 of a decade).
+    """
+    def line(x, h, color):
+        p.createElement(CT.BOX, 'tick', (round(x - 1), frame[1] + frame[3] - h, 2 if h > 6 else 1, h), md(color=color, interactive=0))
+
+    for note in range(12, 136):     # MIDI numbers, 69 = A4 = 440 Hz
+        x = x1k + 10 * math.log10(440 * 2 ** ((note - 69) / 12) / 1000) * pitch
+        if not frame[0] + 4 <= x <= frame[0] + frame[2] - 4:
+            continue
+        # About one name per band, the other notes have just a tick
+        name = {0: "C", 4: "E", 7: "G"}.get(note % 12)
+        is_c = name == "C"
+        is_natural = note % 12 in (0, 2, 4, 5, 7, 9, 11)
+        color = colors.orange if is_c else colors.white
+        line(x, 10 if is_c else 7 if is_natural else 4, color if name else colors.gray)
+        if name:
+            text = f"C{note // 12 - 1}" if is_c else name
+            l = p.createElement(CT.LABEL, 'note', (round(x) - 15, frame[1], 30, frame[3] - 10),
+                                md(background=0, interactive=0, textSize=12))
+            l.createProperty(pf.buildColor("textColor", color))
+            l.createValue(Value(key="text", default=text))
+
+
 def createPageEqualizer(p, frame):
     p.path = "/channel"
     p = p.createElement(CT.GROUP, 'geq0', frame)
+    w = frame[2] // len(geq_freqs)
+    top, bottom = 104, frame[3] - 24
+
     for i, name in enumerate(geq_freqs):
-        w = frame[2] // len(geq_freqs)
-        fr = setFrame(resizeFrame(frame, h=-140), x=i*w, y=100, w=w-5)
-        e = p.createElement(CT.FADER, str(i+1), fr, md(centered=1, color=colors.white))
+        e = p.createElement(CT.FADER, str(i+1), (i*w, top, w-5, bottom - top), md(centered=1, color=colors.white))
         e.createOSCDP()
 
-        l = p.createElement(CT.LABEL, str(i+1), setFrame(fr, h=30, y=70), md(background=0))
+        l = p.createElement(CT.LABEL, 'freq', (i*w, 56, w-5, 20), md(background=0))
         l.createValue(Value(key="text", default=name))
 
-    p.createLabeledButton((10, 10), 'enable', 'Enable', md(buttonType=1, color=colors.green)).createOSCDP()
-    p.createLabeledButton((80, 10), 'reset', 'Reset', md(color=colors.redsh)).createOSCDP()
+        l = p.createValueLabel((i*w - 3, bottom + 2, w + 1, 20), e.path)
+        l.createProperty(pf.build("textSize", 11))
+
+    createNoteRuler(p, (0, 75, len(geq_freqs) * w, 27), geq_freqs.index("1k") * w + (w-5) / 2, w)
+
+    p.createLabeledButton((10, 5, 60, 48), 'enable', 'Enable', md(buttonType=1, color=colors.green)).createOSCDP()
+    p.createLabeledButton((80, 5, 60, 48), 'reset', 'Reset', md(color=colors.redsh)).createOSCDP()
 
 
 # Rows of the effect selector: color and (index of the effect in FX_MODELS of the server, text)

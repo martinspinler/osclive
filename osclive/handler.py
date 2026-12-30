@@ -5,7 +5,7 @@ import time
 from typing import Callable
 
 from .studiolive import SLRemote
-from .studiolive.studiolive1602 import FX_MODELS, PAN_CENTER, channel_value_text
+from .studiolive.studiolive1602 import FX_MODELS, PAN_CENTER, channel_value_text, geq_value_text
 from .groups import SLGroups
 
 from .osc import OscValue
@@ -135,7 +135,7 @@ class SLClientHandler(DispatchedOSCRequestHandler):
             index = f.index("20Hz")
             for i in range(index, index + 31):
                 value = self.sl.get_control(ch, f[i])
-                self.send_message("/channel/%s/%d" % (ch, i - index + 1), value)
+                self.send_geq_band(i - index + 1, value)
             for ctrl in ["enable"]:
                 value = self.sl.get_control(ch, ctrl)
                 self.send_message("/channel/%s/%s" % (ch, ctrl), value)
@@ -162,6 +162,10 @@ class SLClientHandler(DispatchedOSCRequestHandler):
         text = channel_value_text(ctrl, value)
         if text is not None:
             self.send_message("/channel/%s/%s/value" % (ch, ctrl), text)
+
+    def send_geq_band(self, band: int, value: float) -> None:
+        self.send_message("/channel/geq0/%d" % band, value)
+        self.send_message("/channel/geq0/%d/value" % band, geq_value_text(value))
 
     def _get_effect(self, fx: str) -> tuple[int, int]:
         return int(self.sl.get_control(fx, "type") or 0), int(self.sl.get_control(fx, "model") or 0)
@@ -235,7 +239,7 @@ class SLClientHandler(DispatchedOSCRequestHandler):
             index = f.index(ctrl) - f.index("20Hz")
 
             if index >= 0:
-                self.send_message("/channel/%s/%d" % (channel, index + 1), value)
+                self.send_geq_band(index + 1, value)
             if ctrl in ["enable"]:
                 self.send_message("/channel/%s/%s" % (channel, ctrl), value)
 #
