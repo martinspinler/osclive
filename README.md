@@ -61,6 +61,8 @@ The server listens on all network interfaces and has no authentication, so run i
 The recommended client is [TouchOSC](https://hexler.net/touchosc).
 
 You can generate layout for TouchOSC by script located in `tools/topyg.py`.
+TouchOSC keeps the aspect ratio of the layout, so set the one of your display by the `-a` parameter, for example `-a 16:10`
+or `-a 1920x1200` (default is 2:1).
 Additional pages can be loaded from external Python files by the `--page FILE` argument.
 The script needs the [tosclib](https://github.com/AlbertoV5/tosclib) Python library, which is installed by the `tosc` optional dependencies.
 In the cloned repository run:

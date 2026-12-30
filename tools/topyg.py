@@ -57,6 +57,8 @@ colors = lambda x: x
 colors.ltblue = (0.0, 0xc4/255, 0xa8/255, 1.0)
 colors.white  = (1.0, 1.0, 1.0, 1.0)
 colors.yellow = (1.0, 1.0, 0.0, 1.0)
+colors.dkyellow = (0.6, 0.55, 0.0, 1.0)
+colors.dkorange = (0.95, 0.45, 0.0, 1.0)
 colors.gray   = (0.5, 0.5, 0.5, 1.0)
 colors.green  = (0.1, 0.5, 0.1, 1.0)
 colors.dkgreen= (0.1, 0.25, 0.1, 1.0)
@@ -66,6 +68,14 @@ colors.redsh  = (1.0, 0.15, 0.1, 1.0)
 colors.red    = (1.0, 0.0, 0.0, 1.0)
 colors.blue   = (0.0, 0.15, 0.75, 1.0)
 colors.orange = (1,165/255,0, 1)
+
+def luaColor(color):
+    return ", ".join("%.3f" % c for c in color)
+
+
+def dimmed(color):
+    return tuple(c * 0.3 for c in color[:3]) + (color[3],)
+
 
 geq_freqs = [
         "20", "25", "32", "40", "50", "63", "80", "100", "125", "160",
@@ -84,6 +94,38 @@ function onReceiveOSC(msg, connections)
     return false
 end"""
 
+    # Color of the control by a switch, for example a fader of a disabled compressor
+    script_switch_color = """
+function onReceiveOSC(msg, connections)
+    if msg[1] == "{path}" then
+        self.color = msg[2][1].value >= 0.5 and Color({on}) or Color({off})
+        return true
+    end
+    return false
+end"""
+
+    # Background of the channel name, colored by its state
+    script_channel_state = """
+local muted, solo = false, false
+
+function onReceiveOSC(msg, connections)
+    if string.match(msg[1], "/mute$") then
+        muted = msg[2][1].value >= 0.5
+    else
+        solo = msg[2][1].value >= 0.5
+    end
+    self.color = muted and solo and Color({both}) or muted and Color({muted}) or solo and Color({solo}) or Color({normal})
+    return true
+end"""
+
+    # A tap on the name opens the detail of the channel
+    script_open_channel = """
+function onPointer(pointers)
+    if pointers[1].state == PointerState.END then
+        root:notify("open", "{channel}")
+    end
+end"""
+
     def __init__(self, parent):
         tosc.ElementTOSC.__init__(self, parent)
         self.color = None
@@ -99,6 +141,28 @@ end"""
         if type(path) == str:
             path = [tosc.Partial(value=path)]
         self.createOSC(tosc.OSC(path=path, arguments=arguments, **osc))
+
+    def createReceiver(self, *paths):
+        """Messages which are processed only by the script of the control"""
+        for path in paths:
+            self.createOSCDP(path, osc={"send": "0"})
+
+    def setColorBySwitch(self, path, on, off):
+        self.createReceiver(path)
+        self.createProperty(pf.build("script", self.script_switch_color.format(path=path, on=luaColor(on), off=luaColor(off))))
+
+    def createSideTabs(self, frame, names):
+        """Pager with vertical tabs on the left side, returns its pages and the frame of their content"""
+        pager = self.createElement(CT.PAGER, 'tabs', frame, md(tabbarSize=40, orientation=3))
+        pager.path = self.path
+        # The first tab at the top is the last page
+        pager.createValue(Value(key="page", default=str(len(names) - 1)))
+        pages = []
+        for name in reversed(names):
+            page = pager.createElement(CT.GROUP, None, frame)
+            page.createTabProperties(name, colors.green)
+            pages.append(page)
+        return pages[::-1], (0, 0, frame[2] - 40, frame[3])
 
     def createValueLabel(self, frame, path):
         """Real value of the control as a text, received from the server"""
@@ -136,23 +200,40 @@ end"""
         return e
 
     def createGainFader(self, frame, name, props = {}, **kwargs):
+        """Fader with its value and the name of the channel.
+
+        When the channel is set, the state of its mute and solo is shown by colors
+        and a tap on the name opens its detail.
+        """
+        channel = kwargs.get('channel')
+        color = props.get('color', self.color)
+        label_h = 34 if channel else 20
+
         p = self
         if name:
             p = self.createElement(CT.GROUP, name, frame, md(color=None))
             frame = setFrame(frame, x=0, y=0)
+        bottom = frame[1] + frame[3]
 
-        e = p.createElement(CT.FADER, 'gain', resizeFrame(frame, h=-60), props)
+        e = p.createElement(CT.FADER, 'gain', resizeFrame(frame, h=-label_h-26), props)
 
-        color = colors.white
-        l = p.createElement(CT.LABEL, 'label', setFrame(frame, y=frame[3]-20, h=20), md(color=color, background=0))
-        if 'label_path' in kwargs:
-            path=[tosc.Partial(type="CONSTANT", value=kwargs['label_path'])]
-        else:
-            path=[tosc.Partial(type="CONSTANT", value=l.path)]
+        label_frame = setFrame(frame, y=bottom-label_h, h=label_h)
+        if channel:
+            b = p.createElement(CT.BOX, 'state', label_frame, md(color=colors.dkgray))
+            b.createReceiver(f"/channel/{channel}/mute", f"/channel/{channel}/solo")
+            b.createProperty(pf.build("script", self.script_channel_state.format(
+                both=luaColor(colors.dkorange), muted=luaColor(colors.redsh), solo=luaColor(colors.dkyellow), normal=luaColor(colors.dkgray))))
+
+        l = p.createElement(CT.LABEL, 'label', label_frame, md(color=colors.white, background=0, interactive=int(bool(channel))))
+        path = [tosc.Partial(type="CONSTANT", value=kwargs.get('label_path', l.path))]
         l.createOSC(tosc.OSC(path=path, triggers=[tosc.Trigger(var="text")], arguments=[tosc.Partial(type="VALUE", value="text")]))
 
+        if channel:
+            e.setColorBySwitch(f"/channel/{channel}/mute", dimmed(colors.white), color)
+            l.createProperty(pf.build("script", self.script_open_channel.format(channel=channel)))
+
         # Between the fader and the name, where the finger doesn't hide it
-        p.createValueLabel(setFrame(frame, y=frame[1]+frame[3]-58, h=20), kwargs.get('path', e.path))
+        p.createValueLabel(setFrame(frame, y=bottom-label_h-23, h=20), kwargs.get('path', e.path))
 
         return e
 
@@ -186,23 +267,35 @@ end"""
             self.createOSC(tosc.OSC(path=[tosc.Partial(type="CONSTANT", value=f"/channel/{ch}/label")]))
 
 
+channel_types = [("Inputs", CHAN), ("Auxs", AUXS), ("Fx", FXS), ("Main", ['main'])]
+
+
 def createPageChannel(page, frame):
-    p = pager_inputs = page.createElement(CT.PAGER, '', frame, md(tabbarSize=40, orientation=0))
+    p = pager_inputs = page.createElement(CT.PAGER, 'types', frame, md(tabbarSize=40, orientation=0))
+    pager_inputs.path = ''
     frame_input = resizeFrame(frame, h=-40)
-    for label, chnls in [("Inputs", CHAN), ("Auxs", AUXS), ("Fx", FXS), ("Main", ['main'])]:
+    for label, chnls in channel_types:
         p = page_input = pager_inputs.createElement(CT.GROUP, None, frame_input)
         p.createTabProperties(label, colors.blue)
 
         frame_channel = resizeFrame(frame_input, h=-40)
-        p = pager_channels = page_input.createElement(CT.PAGER, '', frame_input, md(tabbarSize=40, orientation=2))
+        p = pager_channels = page_input.createElement(CT.PAGER, 'channels', frame_input, md(tabbarSize=40, orientation=2))
         p.path = '/channel'
         p.createLabeledChildrenScript(chnls)
         for ch in chnls:
             p = page_channel = pager_channels.createElement(CT.GROUP, ch, frame_channel)
             p.createTabProperties(ch, colors.gray)
 
-            p.createGainFader((dim.MAINX, 20, dim.MAINW, frame_channel[3]-20), None, md(color=colors.white)).createOSCDP()
-            frame_config = resizeFrame(frame_channel, w=-dim.MAINW)
+            # The buses don't have all controls of the inputs
+            is_input = ch in CHAN
+            is_main = ch == 'main'
+
+            # Common for all tabs
+            p.createLabeledButton((dim.MAINX - 70, 10), 'mute', 'Mute', md(color=colors.redsh, buttonType=1)).createOSCDP()
+            if not is_main:
+                p.createLabeledButton((dim.MAINX - 70, 80), 'solo', 'Solo', md(color=colors.dkyellow, buttonType=1)).createOSCDP()
+            p.createGainFader((dim.MAINX, 10, dim.MAINW, frame_channel[3]-15), None, md(color=colors.white)).createOSCDP()
+            frame_config = resizeFrame(frame_channel, w=-dim.MAINW-90)
 
             p = pager_config = p.createElement(CT.PAGER, '', frame_config, md(tabbarSize=40, orientation=3))
             p.createValue(Value(key="page", default="2"))
@@ -228,10 +321,6 @@ def createPageChannel(page, frame):
             # Common
             p.color = colors.gr
 
-            # The buses don't have all controls of the inputs
-            is_input = ch in CHAN
-            is_main = ch == 'main'
-
             if is_input:
                 p.createLabeledButton((0, y[0]), 'panreset', 'Pan').createOSCDP()
             if not is_main:
@@ -243,17 +332,18 @@ def createPageChannel(page, frame):
                 p.createLabeledButton((f[2]//2 + 260, y[0]), 'phase', 'Phase', md(color=colors.blue, buttonType=1)).createOSCDP()
                 p.createLabeledButton((f[2]//2 + 160, y[1]), 'firewire', 'FireWire', md(color=colors.orange, buttonType=1)).createOSCDP()
                 p.createLabeledButton((f[2]//2 + 260, y[1]), 'post', 'Post', md(color=colors.blue, buttonType=1)).createOSCDP()
-            p.createLabeledButton((f[2]//2 + 160, y[2]), 'mute', 'Mute', md(color=colors.redsh, buttonType=1)).createOSCDP()
-            if not is_main:
-                p.createLabeledButton((f[2]//2 + 260, y[2]), 'solo', 'Solo', md(color=colors.yellow, buttonType=1)).createOSCDP()
 
             if is_input:
                 p.createElement(CT.FADER, 'pan', (f[0] + 80, y[0], f[2] // 2, 60), md(orientation=1, centered=1)).createOSCDP()
                 p.createValueLabel((f[2] // 2 + 80, y[0], 80, 60), p.path + '/pan')
             if not is_main:
-                p.createElement(CT.FADER, 'hpffreq', (f[0] + 80, y[1], f[2] // 2, 60), md(orientation=1)).createOSCDP()
+                e = p.createElement(CT.FADER, 'hpffreq', (f[0] + 80, y[1], f[2] // 2, 60), md(orientation=1))
+                e.createOSCDP()
+                e.setColorBySwitch(p.path + '/hpf', colors.gr, dimmed(colors.gr))
                 p.createValueLabel((f[2] // 2 + 80, y[1], 80, 60), p.path + '/hpffreq')
-            p.createElement(CT.FADER, 'gatethresh', (f[0] + 80, y[2], f[2] // 2, 60), md(orientation=1)).createOSCDP()
+            e = p.createElement(CT.FADER, 'gatethresh', (f[0] + 80, y[2], f[2] // 2, 60), md(orientation=1))
+            e.createOSCDP()
+            e.setColorBySwitch(p.path + '/gate', colors.gr, dimmed(colors.gr))
             p.createValueLabel((f[2] // 2 + 80, y[2], 80, 60), p.path + '/gatethresh')
 
             # Compressor
@@ -275,7 +365,9 @@ def createPageChannel(page, frame):
                 name, label = item
                 x, h = 120 + i*140, pad(frame)[3]
                 comp.createValueLabel((x, 0, 100, 24), comp.path + name)
-                comp.createElement(CT.FADER, name, (x, 28, 100, h-56), {}).createOSCDP()
+                e = comp.createElement(CT.FADER, name, (x, 28, 100, h-56), {})
+                e.createOSCDP()
+                e.setColorBySwitch(comp.path, colors.yellow, dimmed(colors.yellow))
                 l = comp.createElement(CT.LABEL, name + '_label', (x, h-24, 100, 24), md(background=0, color=colors.white))
                 l.createValue(Value(key="text", default=label))
 
@@ -294,8 +386,12 @@ def createPageChannel(page, frame):
 
             items = [("low", "Low"), ("mid", "Mid"), ("high", "High")]
             for i, (name, label) in enumerate(items):
-                eq.createElement(CT.FADER, name + 'freq', (x1[i], 26, 60, eq.getH() - 26), {'centered': 1}).createOSCDP()
-                eq.createElement(CT.RADIAL, name + 'gain', (x2[i], 0, item2w, item2w), {'shape': 2, 'centered': 1}).createOSCDP()
+                for e in [
+                    eq.createElement(CT.FADER, name + 'freq', (x1[i], 26, 60, eq.getH() - 26), {'centered': 1}),
+                    eq.createElement(CT.RADIAL, name + 'gain', (x2[i], 0, item2w, item2w), {'shape': 2, 'centered': 1}),
+                ]:
+                    e.createOSCDP()
+                    e.setColorBySwitch(eq.path + name, colors.ltblue, dimmed(colors.ltblue))
 
                 eq.createValueLabel((x1[i], 0, 64, 24), eq.path + name + 'freq')
                 eq.createValueLabel((x2[i], 0, item2w, item2w), eq.path + name + 'gain')
@@ -314,31 +410,40 @@ def createPageChannel(page, frame):
                 eq.createLabeledButton(fr, name, label, {'buttonType': 1}).createOSCDP()
 
 
-def createPageMixer(p, frame):
-    p.path = "/channel"
-    for i, name in enumerate(CHAN):
-        p.createGainFader((i * dim._INW + 20, 20, dim.FW, frame[3]-20), name, md(color=colors.redsh if i < 8 else colors.yellow)).createOSCDP()
+def createStrips(p, frame, bus):
+    """Faders of all inputs to the bus and the fader of the bus itself"""
+    mainx = frame[2] - dim.MAINW - 10
+    pitch = (mainx - 10) // len(CHAN)
+    for i, ch in enumerate(CHAN):
+        path = f'/channel/{ch}/' + ('gain' if bus == 'main' else bus)
+        color = colors.redsh if i < 8 else colors.yellow
+        e = p.createGainFader((10 + i * pitch, 10, pitch - 12, frame[3] - 15), ch, md(color=color),
+                              label_path=f'/channel/{ch}/label', path=path, channel=ch)
+        e.createOSCDP(path)
 
-    p.createGainFader((dim.MAINX, 20, dim.MAINW, frame[3]-20), 'main', md(color=colors.white)).createOSCDP()
+    path = f'/channel/{bus}/gain'
+    e = p.createGainFader((mainx, 10, dim.MAINW, frame[3] - 15), bus, md(color=colors.white),
+                          label_path=f'/channel/{bus}/label', path=path, channel=bus)
+    e.createOSCDP(path)
+
+
+def createPageMixer(p, frame):
+    (main, sends, misc), frame = p.createSideTabs(frame, ["Main", "Sends", "Misc"])
+    createStrips(main, frame, 'main')
+    createPageAux(sends, frame)
+    createPageMisc(misc, frame)
+
 
 def createPageAux(p, frame):
     p.path = "/channel"
-
     p = pager_channels = p.createElement(CT.PAGER, '', frame, md(tabbarSize=40, orientation=2))
     p.createLabeledChildrenScript(AUXS + FXS)
 
     frame = resizeFrame(frame, h=-40)
-    for j, target in enumerate(AUXS + FXS):
-        p = page_channel = pager_channels.createElement(CT.GROUP, target, frame)
-        path = f'/channel/{target}/gain'
-        p.createTabProperties(target, colors.gray)
-        e = p.createGainFader((dim.MAINX, 20, dim.MAINW, frame[3]-30), 'gain', md(color=colors.white), label_path=f'/channel/{target}/label', path=path)
-        e.createOSCDP(path)
-
-        for i, inp in enumerate(CHAN):
-            path = f'/channel/{inp}/{target}'
-            e = p.createGainFader((i * dim._INW + 20, 20, dim.FW, frame[3]-30), inp, md(color=colors.redsh if i < 8 else colors.yellow), label_path=f'/channel/{inp}/label', path=path)
-            e.createOSCDP(path)
+    for target in AUXS + FXS:
+        page = pager_channels.createElement(CT.GROUP, target, frame)
+        page.createTabProperties(target, colors.gray)
+        createStrips(page, frame, target)
 
 
 def createPageMisc(p, frame):
@@ -351,7 +456,7 @@ def createPageMisc(p, frame):
 
         p.createLabeledButton((0, h-320), 'peak_reset', 'R.Peak', md(color=colors.redsh)).createOSCDP()
         p.createLabeledButton((0, h-240), 'firewire', 'FireWire', md(buttonType=1, color=colors.orange)).createOSCDP()
-        p.createLabeledButton((0, h-160), 'solo', 'Solo', md(buttonType=1, color=colors.yellow)).createOSCDP()
+        p.createLabeledButton((0, h-160), 'solo', 'Solo', md(buttonType=1, color=colors.dkyellow)).createOSCDP()
         p.createLabeledButton((0, h-80), 'mute', 'Mute', md(buttonType=1, color=colors.redsh)).createOSCDP()
 
         r = p.createElement(CT.RADIO, 'level', (10, 20, 40, h-360), md(interactive=0, color=colors.green, orientation=0, steps=16, radioType=1)).createOSCDP()
@@ -388,46 +493,58 @@ fx_effects = [
 
 
 def createPageFx(page, frame):
-    half_w = frame[2] // 2
-    w = half_w - 2 * padding
+    pages, frame = page.createSideTabs(frame, ["FX A", "FX B"])
     text_args = [tosc.Partial(type="VALUE", conversion="STRING", value="text")]
     nparams = 6
+    mainx = frame[2] - dim.MAINW - 10
+    w = mainx - 70 - 2 * padding
 
-    for k, x in enumerate(["a", "b"]):
-        g = page.createElement(CT.GROUP, "fx" + x, setFrame(frame, x=k * half_w, w=half_w))
+    for x, g in zip(["a", "b"], pages):
+        # Level and mute of the bus, at the same place as in the detail of the channel
+        bus = "fx" + x
+        g.path = "/channel/" + bus
+        g.createLabeledButton((mainx - 70, 10), "mute", "Mute", md(color=colors.redsh, buttonType=1)).createOSCDP()
+        g.createGainFader((mainx, 10, dim.MAINW, frame[3] - 15), None, md(color=colors.white), channel=bus).createOSCDP()
+
         g.path = "/fx/" + x
 
-        # Name of the selected effect, received from the server
-        title = g.createElement(CT.LABEL, "title", (padding, 6, 60, 24), md(background=0, color=colors.white))
-        title.createValue(Value(key="text", default="FX " + x.upper()))
-        g.createElement(CT.LABEL, "name", (padding + 60, 6, w - 120, 24),
-                        md(background=0, color=colors.white)).createOSCDP(arguments=text_args)
-
         # Effect selector. The server keeps just the button of the selected effect on.
-        bh, gap = 36, 4
+        bh, gap = 40, 5
         for row, (color, effects) in enumerate(fx_effects):
             bw = (w + gap) // len(effects)
             for col, (index, text) in enumerate(effects):
-                fr = (padding + col * bw, 34 + row * (bh + gap), bw - gap, bh)
+                fr = (padding + col * bw, 10 + row * (bh + gap), bw - gap, bh)
                 g.createLabeledButton(fr, "effect/%d" % index, text, md(color=color, buttonType=1)).createOSCDP()
 
         # Parameters, the unused ones are hidden
         fw = w // nparams
-        ftop, fbot = 34 + len(fx_effects) * (bh + gap) + 6, frame[3] - 26
+        ftop, fbot = 10 + len(fx_effects) * (bh + gap) + 6, frame[3] - 30
         for i in range(nparams):
             fx = padding + i * fw
             name = "param%d" % i
 
-            g.createElement(CT.LABEL, name + "_value", (fx, ftop, fw - 4, 22), md(background=0, color=colors.white),
+            g.createElement(CT.LABEL, name + "_value", (fx, ftop, fw - 16, 22), md(background=0, color=colors.white),
                             path="/%s/value" % name).createOSCDP(arguments=text_args)
 
-            f = g.createElement(CT.FADER, name, (fx, ftop + 24, fw - 8, fbot - ftop - 24), md(color=colors.gr))
+            f = g.createElement(CT.FADER, name, (fx, ftop + 24, fw - 16, fbot - ftop - 24), md(color=colors.gr))
             f.createOSCDP()
-            f.createOSCDP("/fx/%s/%s/label" % (x, name), osc={"send": "0"})
+            f.createReceiver("/fx/%s/%s/label" % (x, name))
             f.createProperty(pf.build("script", ElementTOSC.script_hide_unused))
 
-            g.createElement(CT.LABEL, name + "_label", (fx, fbot, fw - 4, 24), md(background=0, color=colors.white),
+            g.createElement(CT.LABEL, name + "_label", (fx, fbot, fw - 16, 24), md(background=0, color=colors.white),
                             path="/%s/label" % name).createOSCDP(arguments=text_args)
+
+
+def parseAspect(text):
+    """Aspect ratio as W:H or resolution as WxH"""
+    try:
+        w, h = map(float, text.replace("x", ":").split(":"))
+        ratio = w / h
+    except (ValueError, ZeroDivisionError):
+        raise argparse.ArgumentTypeError("use W:H, for example 16:10 or 1920x1200")
+    if not 1.2 <= ratio <= 2.4:
+        raise argparse.ArgumentTypeError("must be between 1.2:1 and 2.4:1")
+    return ratio
 
 
 def main():
@@ -437,23 +554,42 @@ def main():
     argp = argparse.ArgumentParser()
     argp.add_argument("-o", "--output", help="Output file", default=filename)
     argp.add_argument("-p", "--page", help="Python file with an additional page", action="append", default=[], metavar="FILE")
+    argp.add_argument("-a", "--aspect", help="Aspect ratio of the display, TouchOSC can't stretch the layout to it (default: 2:1)",
+                      type=parseAspect, default=2, metavar="W:H")
     args = argp.parse_args()
 
+    dim.SH = round(dim.SW / args.aspect)
     frame = (0, 0, dim.SW, dim.SH)
     root = tosc.createTemplate(frame=frame)
     template = ElementTOSC(root[0])
-    template.createProperty(pf.build("script", "function init() sendOSC('/init') end"))
-
     pager = template.createElement(CT.PAGER, 'pager', frame, md(tabbarSize=40), path = "")
 
     pages_cfg = [
-        ("channel",   "Channel", createPageChannel),
         ("mixer",     "Mixer", createPageMixer),
-        ("aux",       "Sends", createPageAux),
+        ("channel",   "Channel", createPageChannel),
         ("fx",        "FX", createPageFx),
-        ("misc",      "Misc", createPageMisc),
         ("equalizer", "Equalizer", createPageEqualizer),
     ]
+
+    # Position of the channels in the pagers of the page Channel
+    positions = ", ".join(f"{ch} = {{{t}, {i}}}" for t, (_, chnls) in enumerate(channel_types) for i, ch in enumerate(chnls))
+    template.createProperty(pf.build("script", """
+local positions = {%s}
+
+function init()
+    sendOSC('/init')
+end
+
+function onReceiveNotify(cmd, channel)
+    if cmd ~= "open" then return end
+    local pos = positions[channel]
+    local pager = self.children.pager
+    local types = pager.children.channel.children.types
+    types.children[pos[1] + 1].children.channels.values.page = pos[2]
+    types.values.page = pos[1]
+    pager.values.page = %d
+end""" % (positions, [name for name, *_ in pages_cfg].index("channel"))))
+
     # Let the external pages import helpers from this script
     sys.modules["topyg"] = sys.modules[__name__]
     for filename in args.page:
@@ -467,7 +603,8 @@ def main():
         if initfn:
             initfn(page, resizeFrame(pager.getFrame(), h=-40))
 
-    lb = template.createLabeledButton((dim.SW-40, 0, 40, 40), 'connection_ping', "live", md(interactive=0, color=colors.green)).createOSCDP()
+    # Blinks while the mixer is connected. It covers the edge of the last tab.
+    template.createElement(CT.BUTTON, 'connection_ping', (dim.SW-24, 0, 24, 40), md(interactive=0, color=colors.green)).createOSCDP()
 
     tosc.write(root, args.output)
 
