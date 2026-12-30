@@ -120,13 +120,13 @@ Actions, executed by a message with any value:
 | Control      | Description                           |
 |--------------|---------------------------------------|
 | `panreset`   | Set the panorama to center            |
-| `peak_reset` | Reset the held peak (inputs only)     |
+| `peak_reset` | Reset the held peak (not for FX)      |
 
 Sent only by the server:
 
 | Control         | Description                                                       |
 |-----------------|-------------------------------------------------------------------|
-| `level`, `peak` | Input level and its held peak, integer from 0 to 16 (inputs only) |
+| `level`, `peak` | Level and its held peak, integer from 0 to 16 (not for FX)        |
 | `label`         | Name of the channel from the configuration file or a default one  |
 | `<control>/value` | Real value of `gain`, `pan`, the sends, `hpffreq`, `gatethresh` and of the compressor and equalizer parameters as a text with an unit, for example `-6.0 dB` |
 

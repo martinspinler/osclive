@@ -23,6 +23,8 @@ class SLClientHandler(DispatchedOSCRequestHandler):
         self.auxs = [n for n in channels if re.match("^aux", n)]
         self.fxs = [n for n in channels if re.match("^fx[a-z]", n)]
         self.all_channels = self.inputs + self.auxs + self.fxs + ["main"]
+        # The mixer has no meters of the FX buses
+        self.metered = self.inputs + self.auxs + ["main"]
 
         # FX processors (fx0 = FX A, fx1 = FX B), exposed under /fx/a and /fx/b
         self.fx = {n: x for n, x in (("fx0", "a"), ("fx1", "b")) if n in self.sl.channels}
@@ -168,16 +170,10 @@ class SLClientHandler(DispatchedOSCRequestHandler):
             if self.connection_ping % 8 == 0:
                 self.send_message("/connection_ping", self.connection_ping >= 8)
 
-            for ch in self.inputs:
-                v = self.sl.get_level(ch)
-                value: float
-                if v is None:
-                    value = 0
-                elif isinstance(v, tuple):
-                    value = v[0]
-                else:
-                    value = v
-                value /= 32.0
+            for ch in self.metered:
+                v = self.sl.get_level(ch, stereo=True) or 0
+                # One meter for both sides, show the higher one
+                value = (max(v) if isinstance(v, tuple) else v) / 32.0
 
                 if value > self.peaks[ch]:
                     self.peaks[ch] = value
