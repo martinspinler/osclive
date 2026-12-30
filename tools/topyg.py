@@ -16,6 +16,7 @@ name = "StudioLive1602"
 CHAN = ["ch%d" % (i + 1) for i in range(12)]
 AUXS = ["aux%d" % (i + 1) for i in range(4)]
 FXS = ["fx%s" % (chr(ord('a') + i)) for i in range(2)]
+GROUPS = ["%d" % (i + 1) for i in range(8)]
 
 dim = lambda x:x
 
@@ -570,6 +571,66 @@ def createTextLabel(p, frame, path, text, name='label', **props):
     l.createOSCDP(path, arguments=[tosc.Partial(type="VALUE", conversion="STRING", value="text")])
 
 
+def createPageGroups(p, frame):
+    (mute, setup), frame = p.createSideTabs(frame, ["Groups", "Setup"])
+    createPageGroupMute(mute, frame)
+    createPageGroupSetup(setup, frame)
+
+
+def createPageGroupMute(p, frame):
+    """Big mute buttons, orange when some channel of the active group isn't muted"""
+    script_partial = """
+function onReceiveOSC(msg, connections)
+    if string.match(msg[1], "/partial$") then
+        if msg[2][1].value >= 0.5 then
+            self.color = Color({on})
+        else
+            self.color = Color({off})
+        end
+        return true
+    end
+    return false
+end""".format(on=", ".join(map(str, colors.orange)), off=", ".join(map(str, colors.redsh)))
+
+    p.path = "/group"
+
+    cols = 4
+    w = frame[2] // cols
+    h = frame[3] // 2
+    for i, group in enumerate(GROUPS):
+        fr = pad((i % cols * w, i // cols * h, w, h))
+        g = p.createElement(CT.GROUP, group, fr)
+        fr = setFrame(fr, x=0, y=0)
+        b = g.createElement(CT.BUTTON, 'mute', fr, md(color=colors.redsh, buttonType=1))
+        b.createOSCDP()
+        b.createOSC(tosc.OSC(send="0", path=[tosc.Partial(type="CONSTANT", value=f"/group/{group}/partial")]))
+        b.createProperty(pf.build("script", script_partial))
+        createTextLabel(g, fr, f"/group/{group}/label", f"Group {group}")
+
+
+def createPageGroupSetup(p, frame):
+    """Matrix of the group members"""
+    p.path = "/group"
+
+    channels = CHAN + AUXS + FXS
+    namew = 140
+    w = (frame[2] - namew) // len(channels)
+    h = (frame[3] - 100) // len(GROUPS)
+
+    p.createLabeledButton((10, 5, 60, 50), 'save', 'Save', md(color=colors.green)).createOSCDP()
+    p.createLabeledButton((75, 5, 60, 50), 'load', 'Load', md(color=colors.blue)).createOSCDP()
+    p.createLabeledButton((10, 60, 125, 25), 'modified', 'Not saved', md(interactive=0, color=colors.orange)).createOSCDP()
+
+    for j, ch in enumerate(channels):
+        createTextLabel(p, (namew + j * w, 60, w, 30), f"/channel/{ch}/label", ch, textSize=11)
+
+    for i, group in enumerate(GROUPS):
+        g = p.createElement(CT.GROUP, group, (0, 95 + i * h, frame[2], h))
+        createTextLabel(g, (0, 0, namew, h), f"/group/{group}/label", f"Group {group}")
+        for j, ch in enumerate(channels):
+            g.createElement(CT.BUTTON, ch, (namew + j * w + 3, 3, w - 6, h - 6), md(color=channelColor(ch), buttonType=1)).createOSCDP()
+
+
 def parseAspect(text):
     """Aspect ratio as W:H or resolution as WxH"""
     try:
@@ -604,6 +665,7 @@ def main():
         ("channel",   "Channel", createPageChannel),
         ("fx",        "FX", createPageFx),
         ("equalizer", "Equalizer", createPageEqualizer),
+        ("groups",    "Groups", createPageGroups),
     ]
 
     # Position of the channels in the pagers of the page Channel

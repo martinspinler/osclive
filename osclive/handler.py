@@ -1,7 +1,10 @@
 import re
 
+from typing import Callable
+
 from .studiolive import SLRemote
 from .studiolive.studiolive1602 import FX_MODELS, PAN_CENTER, channel_value_text
+from .groups import SLGroups
 
 from .osc import OscValue
 from .osc.server import DispatchedOSCRequestHandler
@@ -10,6 +13,7 @@ from .osc.server import DispatchedOSCRequestHandler
 class SLClientHandler(DispatchedOSCRequestHandler):
     # Must be set!
     sl: SLRemote
+    groups: SLGroups
 
     input_names: dict[str, str] = {}
     aux_names: dict[str, str] = {}
@@ -35,6 +39,7 @@ class SLClientHandler(DispatchedOSCRequestHandler):
 
         self.sl.add_update_callback(self.sl_control_handler)
         self.sl.level_callbacks.append(self.sl_level_handler)
+        self.groups.callbacks.append(self.group_update_handler)
 
         self.init_dispatcher()
         self.init()
@@ -42,6 +47,7 @@ class SLClientHandler(DispatchedOSCRequestHandler):
     def finish(self) -> None:
         self.sl.remove_update_callback(self.sl_control_handler)
         self.sl.level_callbacks.remove(self.sl_level_handler)
+        self.groups.callbacks.remove(self.group_update_handler)
 
         super().finish()
 
@@ -73,6 +79,13 @@ class SLClientHandler(DispatchedOSCRequestHandler):
             for i, effect in enumerate(FX_MODELS):
                 self.map("/fx/%s/effect/%d" % (x, i), self.fx_effect_handler, fx, effect)
 
+        for i in range(len(self.groups.groups)):
+            self.map(f"/group/{i + 1}/mute", self.group_mute_handler, i)
+            for channel in self.groups.channels:
+                self.map(f"/group/{i + 1}/{channel}", self.group_member_handler, i, channel)
+        self.map("/group/save", self.group_action_handler, self.groups.save)
+        self.map("/group/load", self.group_action_handler, self.groups.load)
+
         self.map("/init", self._init)
 
     def _init(self, addr: str) -> None:
@@ -96,6 +109,9 @@ class SLClientHandler(DispatchedOSCRequestHandler):
         names = {ch: self.default_name(ch) for ch in self.all_channels}
         for ch, name in {**names, **self.input_names, **self.aux_names}.items():
             self.send_message("/channel/%s/label" % ch, name)
+
+        for path, group_value in self.groups.state():
+            self.group_update_handler(path, group_value)
 
         ch = "geq0"
         if ch in self.sl.channels:
@@ -202,6 +218,20 @@ class SLClientHandler(DispatchedOSCRequestHandler):
                 self.send_fx_effect(channel)
             elif ctrl.startswith("param"):
                 self.send_fx_value(channel, int(ctrl[len("param"):]))
+
+    def group_update_handler(self, path: str, value: float | str) -> None:
+        self.send_message(f"/group/{path}", value)
+
+    def group_mute_handler(self, addr: str, index: int, value: float = 0) -> None:
+        self.groups.set_mute(index, value >= 0.5)
+
+    def group_member_handler(self, addr: str, index: int, channel: str, value: float = 0) -> None:
+        self.groups.set_member(index, channel, value >= 0.5)
+
+    def group_action_handler(self, addr: str, action: Callable[[], None], value: float = 1) -> None:
+        # Buttons send 0 on release
+        if value >= 0.5:
+            action()
 
     def channel_control_handler(self, addr: str, ch: str, ctrl: str, value: float = 0) -> None:
         self.sl.set_control(ch, ctrl, value)

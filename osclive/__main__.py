@@ -5,12 +5,14 @@ import argparse
 from . import studiolive
 from .osc import TCPOSCServer, ZCPublisher
 from .handler import SLClientHandler
+from .groups import SLGroups
 
 
 def main() -> None:
     argp = argparse.ArgumentParser(prog='osclive', description='Python OSC server for remote control of the PreSonus StudioLive mixer')
     argp.add_argument("-u", "--uc", help="Connect to the host running Universal Control application", metavar='HOST')
     argp.add_argument("-c", "--config", help="Load YAML configuration file", metavar='CFG')
+    argp.add_argument("-g", "--groups", help="YAML file with mute groups, created on the first save from the client", metavar='FILE')
     argp.add_argument("-d", "--debug", help="Print debug informations", action='store_true')
     argp.add_argument("-m", "--midi", help="Use midi port instead of IEEE1394")
     argp.add_argument("--mock", help="Use mock backend (no hardware)", action='store_true')
@@ -30,9 +32,15 @@ def main() -> None:
     slbackend.debug = args.debug
     sl = studiolive.SLRemote(slbackend, args.debug)
     sl.debug = args.debug
+    groups = SLGroups(sl, args.groups)
     sl.connect()
+    if args.uc:
+        # Universal Control sends the state of controls asynchronously after the connection
+        time.sleep(1)
+    groups.adopt_muted()
 
     SLClientHandler.sl = sl
+    SLClientHandler.groups = groups
 
     if args.config:
         import yaml

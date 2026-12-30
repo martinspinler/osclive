@@ -54,6 +54,8 @@ The backend is selected by a parameter:
 Names of the channels shown in the client can be set in a YAML file, which is loaded by the `-c FILE` parameter.
 See [osclive-config-example.yaml](osclive-config-example.yaml).
 
+Mute groups are stored in a separate YAML file, which is set by the `-g FILE` parameter (see [Mute groups](#mute-groups)).
+
 The server listens on all network interfaces and has no authentication, so run it only in a trusted network.
 
 # Client
@@ -159,6 +161,40 @@ Sent only by the server:
 | `param0/label` - `param5/label`      | Name of the parameter, empty when the effect doesn't use it            |
 | `param0/value` - `param5/value`      | Real value of the parameter with an unit, for example `1.25 s`         |
 | `preset`, `type`, `model`            | Raw numbers of the recalled preset (from 0), kind and type of the effect |
+
+## Mute groups
+
+There are 8 groups, each can mute any set of channels (except `main`) at once. A channel can be a member of more groups.
+
+| Address                | Description                                                             |
+|------------------------|-------------------------------------------------------------------------|
+| `/group/<n>/mute`      | Mute the group (0 or 1)                                                 |
+| `/group/<n>/partial`   | 1 if the group is active, but some of its channels isn't muted, sent only by the server |
+| `/group/<n>/<channel>` | Membership of the channel in the group (0 or 1)                         |
+| `/group/<n>/label`     | Name of the group, sent only by the server                              |
+| `/group/save`          | Action: save the groups to the file                                     |
+| `/group/load`          | Action: load the groups from the file, active groups are released first |
+| `/group/modified`      | 1 if the groups have unsaved changes, sent only by the server           |
+
+The actions are executed by a message without arguments or with a nonzero value.
+
+A group unmutes only the channels which it has muted, so a channel muted before stays muted.
+A channel held by more active groups is unmuted with the last of them. When a channel is unmuted manually,
+the group doesn't control it until the next activation.
+When all its channels are unmuted manually, the group becomes inactive.
+The state of the group mutes isn't saved. A group whose channels are all muted when the server starts becomes active,
+and a group switched on with all channels muted already takes them over, so switching it off unmutes them.
+
+The file is created by the first save. Names can be changed just by editing the file, use the load action to apply them.
+Save changes made in the client before editing. Saving rewrites the whole file, including comments.
+
+```yaml
+groups:
+- name: Instruments
+  channels: [ch1, ch2, ch9]
+- name: Vocals
+  channels: [ch3, ch4]
+```
 
 ## Other
 
