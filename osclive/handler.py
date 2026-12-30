@@ -72,6 +72,14 @@ class SLClientHandler(DispatchedOSCRequestHandler):
         self.init()
 
     def init(self) -> None:
+        # Don't let an update from the mixer come between reading of a value and its sending,
+        # the client would end with the older one. The bundle only collects the messages (and later
+        # updates after them), so a slow client doesn't hold the lock while they are being sent.
+        with self.bundle():
+            with self.sl.backend.control_lock:
+                self._send_state()
+
+    def _send_state(self) -> None:
         for ch in self.all_channels:
             for ctrl in self.sl.channels[ch].ctrls:
                 value = self.sl.get_control(ch, ctrl)

@@ -25,6 +25,7 @@ DispatchedOscCb = Any
 
 
 SEND_TIMEOUT = 1  # seconds
+MAX_BUNDLE = 32   # messages
 
 
 class TCPOSCRequestHandler(socketserver.BaseRequestHandler):
@@ -103,11 +104,12 @@ class TCPOSCRequestHandler(socketserver.BaseRequestHandler):
                         self._bundle = None
 
     def send_bundle(self, msg_list: list[OscMessage]) -> None:
-        bb = OscBundleBuilder(IMMEDIATELY)
-        for msg in msg_list:
-            bb.add_content(msg)
-        bundle = bb.build()
-        self.send_msg(bundle)
+        # Split long lists, the bridge forwards each bundle as one UDP packet
+        for i in range(0, len(msg_list), MAX_BUNDLE):
+            bb = OscBundleBuilder(IMMEDIATELY)
+            for msg in msg_list[i:i + MAX_BUNDLE]:
+                bb.add_content(msg)
+            self.send_msg(bb.build())
 
     def send_message(self, address: str, *values: *Tuple[OscValue, ...]) -> None:
         builder = OscMessageBuilder(address=address)
