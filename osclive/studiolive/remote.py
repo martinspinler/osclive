@@ -51,9 +51,10 @@ class SLRemote(SLListener):
 
         value = max(min(value, 1), 0)
 
-        ch.ctrls[control] = value
+        with self.backend.control_lock:
+            ch.ctrls[control] = value
 
-        for callback in self.update_callbacks:
-            callback(ch.name, control, value)
+            for callback in self.update_callbacks:
+                callback(ch.name, control, value)
 
-        self.backend.set_control(ch, control, value)
+            self.backend.set_control(ch, control, value)

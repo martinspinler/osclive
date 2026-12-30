@@ -236,6 +236,10 @@ class SLRawBackend(SLBackend):
         assert ch.resp_id
         return self._read_data(ch.read_id, ch.length, ch.resp_id)
 
+    def _reload_channel(self, ch: RawChannel) -> None:
+        with self.control_lock:
+            self._update_channel(ch, self._rd_channel(ch.info))
+
     def _wr_channel(self, ch: RawChannel) -> None:
         assert isinstance(ch.info, RawBaseChannel)
         assert ch.info.write_id
@@ -358,8 +362,7 @@ class SLRawBackend(SLBackend):
 
                 for mod_ctrl, ch_name in self.device.status_modified.items():
                     if ch_status.ctrls[mod_ctrl]:
-                        ch = self._allchannels[ch_name]
-                        self._update_channel(ch, self._rd_channel(ch.info))
+                        self._reload_channel(self._allchannels[ch_name])
 
                 time.sleep(0.1)
 
@@ -454,4 +457,4 @@ class SLRawBackend(SLBackend):
         # Read state of all channels
         for ch in self.channels.values():
             assert isinstance(ch, RawChannel)
-            self._update_channel(ch, self._rd_channel(ch.info))
+            self._reload_channel(ch)

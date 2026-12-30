@@ -53,6 +53,10 @@ class SLBackend:
         self.debug = False
         self.update_thread: Optional[threading.Thread] = None
         self._stop_event = threading.Event()
+        # Guards the state of controls together with its transfer from/to the mixer.
+        # Without it, data read before a write could be applied after it.
+        # Callbacks are called with the lock held, so it must be reentrant.
+        self.control_lock = threading.RLock()
         self.channels: dict[str, SLChannel]
 
     def set_listener(self, listener: SLListener) -> None:
@@ -74,7 +78,10 @@ class SLBackend:
         pass
 
     def _update_control(self, ch: SLChannel, control: str, value: SLValue) -> bool:
-        if ch.ctrls[control] != value:
+        with self.control_lock:
+            if ch.ctrls[control] == value:
+                return False
+
             ch.ctrls[control] = value
             if not ch.name.startswith("_") and not control.startswith("_"):
                 if self.debug:
@@ -82,8 +89,6 @@ class SLBackend:
                 for callback in self.listener.update_callbacks:
                     callback(ch.name, control, value)
             return True
-        else:
-            return False
 
 
 class StudioLiveDevice:
