@@ -578,34 +578,64 @@ def createPageGroups(p, frame):
 
 
 def createPageGroupMute(p, frame):
-    """Big mute buttons, orange when some channel of the active group isn't muted"""
-    script_partial = """
-function onReceiveOSC(msg, connections)
-    if string.match(msg[1], "/partial$") then
-        if msg[2][1].value >= 0.5 then
-            self.color = Color({on})
-        else
-            self.color = Color({off})
+    """Big mute buttons of the groups which have some members
+
+    A button is orange when some channel of the active group isn't muted.
+    """
+    script_arrange = """
+local shown = {{}}
+
+local function arrange()
+    local list = {{}}
+    for i = 1, {count} do
+        self.children[tostring(i)].visible = shown[i] or false
+        if shown[i] then
+            table.insert(list, self.children[tostring(i)])
         end
-        return true
     end
-    return false
-end""".format(on=", ".join(map(str, colors.orange)), off=", ".join(map(str, colors.redsh)))
+    self.children.hint.visible = #list == 0
 
+    local cols = #list <= 1 and 1 or #list <= 4 and 2 or #list <= 6 and 3 or 4
+    local w = {w} / cols
+    local h = {h} / math.ceil(#list / cols)
+    for i, g in ipairs(list) do
+        local gw, gh = w - 20, h - 20
+        g.frame = Rectangle((i - 1) % cols * w + 10, math.floor((i - 1) / cols) * h + 10, gw, gh)
+        g.children.mute.frame = Rectangle(0, 0, gw, gh)
+        g.children.action.frame = Rectangle(5, 8, gw - 10, 24)
+        g.children.label.frame = Rectangle(5, gh / 2 - 45, gw - 10, 30)
+        g.children.members.frame = Rectangle(10, gh / 2 - 10, gw - 20, 50)
+        g.children.status.frame = Rectangle(5, gh - 35, gw - 10, 30)
+    end
+end
+
+function onReceiveOSC(msg, connections)
+    local i = tonumber(string.match(msg[1], "^/group/(%d+)/members$"))
+    if i then
+        shown[i] = msg[2][1].value ~= ""
+        arrange()
+    end
+end""".format(count=len(GROUPS), w=frame[2], h=frame[3])
+
+    p = p.createElement(CT.GROUP, 'groups', frame)
     p.path = "/group"
+    p.createReceiver(*[f"/group/{group}/members" for group in GROUPS])
+    p.createProperty(pf.build("script", script_arrange))
 
-    cols = 4
-    w = frame[2] // cols
-    h = frame[3] // 2
+    hint = p.createElement(CT.LABEL, 'hint', (0, frame[3] // 2 - 20, frame[2], 40), md(background=0, color=colors.white))
+    hint.createValue(Value(key="text", default="No groups, add their channels in Setup"))
+
+    fr = (0, 0, frame[2] // 4 - 20, frame[3] // 2 - 20)
     for i, group in enumerate(GROUPS):
-        fr = pad((i % cols * w, i // cols * h, w, h))
-        g = p.createElement(CT.GROUP, group, fr)
-        fr = setFrame(fr, x=0, y=0)
+        g = p.createElement(CT.GROUP, group, setFrame(fr, x=i % 4 * frame[2] // 4 + 10, y=i // 4 * frame[3] // 2 + 10))
         b = g.createElement(CT.BUTTON, 'mute', fr, md(color=colors.redsh, buttonType=1))
         b.createOSCDP()
-        b.createOSC(tosc.OSC(send="0", path=[tosc.Partial(type="CONSTANT", value=f"/group/{group}/partial")]))
-        b.createProperty(pf.build("script", script_partial))
-        createTextLabel(g, fr, f"/group/{group}/label", f"Group {group}")
+        b.setColorBySwitch(f"/group/{group}/partial", colors.orange, colors.redsh)
+        action = g.createElement(CT.LABEL, 'action', fr, md(background=0, color=colors.white))
+        action.createValue(Value(key="text", default="MUTE"))
+        createTextLabel(g, fr, f"/group/{group}/label", f"Group {group}", textSize=20)
+        createTextLabel(g, fr, f"/group/{group}/members", "", 'members')
+        createTextLabel(g, fr, f"/group/{group}/status", "", 'status', textSize=20)
 
 
 def createPageGroupSetup(p, frame):

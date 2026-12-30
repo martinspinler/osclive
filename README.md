@@ -172,6 +172,8 @@ There are 8 groups, each can mute any set of channels (except `main`) at once. A
 | `/group/<n>/partial`   | 1 if the group is active, but some of its channels isn't muted, sent only by the server |
 | `/group/<n>/<channel>` | Membership of the channel in the group (0 or 1)                         |
 | `/group/<n>/label`     | Name of the group, sent only by the server                              |
+| `/group/<n>/members`   | Names of its channels as a text, empty for an empty group, sent only by the server |
+| `/group/<n>/status`    | Number of muted channels as a text (`3/5`) when the group is partial, otherwise empty, sent only by the server |
 | `/group/save`          | Action: save the groups to the file                                     |
 | `/group/load`          | Action: load the groups from the file, active groups are released first |
 | `/group/modified`      | 1 if the groups have unsaved changes, sent only by the server           |

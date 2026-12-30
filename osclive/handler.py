@@ -105,13 +105,13 @@ class SLClientHandler(DispatchedOSCRequestHandler):
                 value = self.sl.get_control(ch, ctrl)
                 self.send_channel_control(ch, ctrl, 0 if value is None else value)
 
-        # Update labels, the names from the configuration replace the default ones
-        names = {ch: self.default_name(ch) for ch in self.all_channels}
-        for ch, name in {**names, **self.input_names, **self.aux_names}.items():
-            self.send_message("/channel/%s/label" % ch, name)
+        for ch in self.all_channels:
+            self.send_message("/channel/%s/label" % ch, self.channel_name(ch))
 
         for path, group_value in self.groups.state():
-            self.group_update_handler(path, group_value)
+            self.send_message(f"/group/{path}", group_value)
+        for i in range(len(self.groups.groups)):
+            self.send_group_info(i)
 
         ch = "geq0"
         if ch in self.sl.channels:
@@ -126,6 +126,10 @@ class SLClientHandler(DispatchedOSCRequestHandler):
 
         for fx in self.fx:
             self.send_fx(fx)
+
+    def channel_name(self, ch: str) -> str:
+        """Name from the configuration or the default one"""
+        return self.aux_names.get(ch) or self.input_names.get(ch) or self.default_name(ch)
 
     @staticmethod
     def default_name(ch: str) -> str:
@@ -200,6 +204,10 @@ class SLClientHandler(DispatchedOSCRequestHandler):
     def sl_control_handler(self, channel: str, ctrl: str, value: float) -> None:
         if channel in self.all_channels:
             self.send_channel_control(channel, ctrl, value)
+            if ctrl == "mute":
+                for i, group in enumerate(self.groups.groups):
+                    if channel in group.channels:
+                        self.send_group_info(i)
 
 #        # PAGE "Equalizer"
         if channel == "geq0":
@@ -221,6 +229,21 @@ class SLClientHandler(DispatchedOSCRequestHandler):
 
     def group_update_handler(self, path: str, value: float | str) -> None:
         self.send_message(f"/group/{path}", value)
+        index, _, item = path.partition("/")
+        if item == "partial" or item in self.groups.channels:
+            self.send_group_info(int(index) - 1)
+
+    def send_group_info(self, index: int) -> None:
+        """Send the names of the members and how many of them are muted, if not all in an active group."""
+        group = self.groups.groups[index]
+        members = [ch for ch in self.groups.channels if ch in group.channels]
+        names = [self.channel_name(ch) for ch in members]
+        if len(names) > 6:
+            names = names[:5] + ["+%d" % (len(names) - 5)]
+        self.send_message(f"/group/{index + 1}/members", ", ".join(names))
+
+        muted = sum(self.sl.get_control(ch, "mute") >= 0.5 for ch in members)
+        self.send_message(f"/group/{index + 1}/status", f"{muted}/{len(members)}" if group.partial else "")
 
     def group_mute_handler(self, addr: str, index: int, value: float = 0) -> None:
         self.groups.set_mute(index, value >= 0.5)
