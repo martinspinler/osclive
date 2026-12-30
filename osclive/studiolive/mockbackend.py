@@ -60,6 +60,11 @@ def _make_ctrls(extra: dict[str, SLValue] | None = None) -> dict[str, SLValue]:
     return ctrls
 
 
+def _make_fx_ctrls(preset: int, fx_type: int, model: int, params: list[int]) -> dict[str, SLValue]:
+    return {"preset": preset, "type": fx_type, "model": model,
+            **{f"param{i}": v / 255 for i, v in enumerate(params)}}
+
+
 def _make_bus_ctrls(names: Iterable[str]) -> dict[str, SLValue]:
     return {c: _DEFAULTS.get(c, 0) for c in names}
 
@@ -82,6 +87,9 @@ class SLMockBackend(SLBackend):
                 "enable": 0,
                 **{f: 0.5 for f in SL1602EqFreqs},
             }),
+            # FX processors: Filter Delay and Small Hall
+            "fx0": SLChannel("fx0", _make_fx_ctrls(37, 1, 1, [0x4e, 0x82, 0xc9, 0x69, 0x99, 0x80])),
+            "fx1": SLChannel("fx1", _make_fx_ctrls(10, 0, 3, [0x39, 0x6c, 0x4d, 0x80, 0x80, 0x80])),
             # Hidden status channel (needed by some code paths)
             "_status": SLChannel("_status", {"meters": 0}),
         }
@@ -105,7 +113,7 @@ class SLMockBackend(SLBackend):
         rng = random.Random()
         while not self._stop_event.is_set():
             for name, ch in self.channels.items():
-                if name.startswith("_") or name == "geq0":
+                if name.startswith("_") or name in ("geq0", "fx0", "fx1"):
                     continue
                 if name.startswith("ch") or name == "main":
                     # Simulate input/output levels (0-32 range)
