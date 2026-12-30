@@ -48,7 +48,8 @@ class TCPOSCRequestHandler(socketserver.BaseRequestHandler):
         if sys.platform == "win32":
             timeout = struct.pack("I", SEND_TIMEOUT * 1000)
         else:
-            timeout = struct.pack("ll", SEND_TIMEOUT, 0)
+            # 67 = SO_SNDTIMEO_NEW, 32-bit systems with 64-bit time_t
+            timeout = struct.pack("qq" if socket.SO_SNDTIMEO == 67 else "ll", SEND_TIMEOUT, 0)
         self.request.setsockopt(socket.SOL_SOCKET, socket.SO_SNDTIMEO, timeout)
 
     def _recv(self, size: int) -> bytes:
