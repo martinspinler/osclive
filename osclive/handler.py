@@ -1,7 +1,7 @@
 import re
 
 from .studiolive import SLRemote
-from .studiolive.studiolive1602 import FX_MODELS
+from .studiolive.studiolive1602 import FX_MODELS, channel_value_text
 
 from .osc import OscValue
 from .osc.server import DispatchedOSCRequestHandler
@@ -88,18 +88,12 @@ class SLClientHandler(DispatchedOSCRequestHandler):
         for ch in self.all_channels:
             for ctrl in self.sl.channels[ch].ctrls:
                 value = self.sl.get_control(ch, ctrl)
-                if value is None:
-                    self.send_message("/channel/%s/%s" % (ch, ctrl), 0)
-                else:
-                    self.send_message("/channel/%s/%s" % (ch, ctrl), value)
+                self.send_channel_control(ch, ctrl, 0 if value is None else value)
 
-        # Update labels
-        for ch, name in self.input_names.items():
+        # Update labels, the names from the configuration replace the default ones
+        names = {ch: self.default_name(ch) for ch in self.all_channels}
+        for ch, name in {**names, **self.input_names, **self.aux_names}.items():
             self.send_message("/channel/%s/label" % ch, name)
-
-        for ch, name in self.aux_names.items():
-            self.send_message("/channel/%s/label" % ch, name)
-        self.send_message("/channel/main/label", 'Main')
 
         ch = "geq0"
         if ch in self.sl.channels:
@@ -114,6 +108,22 @@ class SLClientHandler(DispatchedOSCRequestHandler):
 
         for fx in self.fx:
             self.send_fx(fx)
+
+    @staticmethod
+    def default_name(ch: str) -> str:
+        """Name of the channel as it is labeled on the mixer"""
+        kind, num = re.match(r"([a-z]+?)(\d+|[ab]?)$", ch).groups()  # type: ignore[union-attr]
+        if kind == "ch" and int(num) > 8:
+            # Stereo inputs
+            first = 2 * int(num) - 9
+            return "Ch %d/%d" % (first, first + 1)
+        return {"ch": "Ch %s", "aux": "Aux %s", "fx": "FX %s"}.get(kind, "Main%s") % num.upper()
+
+    def send_channel_control(self, ch: str, ctrl: str, value: float) -> None:
+        self.send_message("/channel/%s/%s" % (ch, ctrl), value)
+        text = channel_value_text(ctrl, value)
+        if text is not None:
+            self.send_message("/channel/%s/%s/value" % (ch, ctrl), text)
 
     def _get_effect(self, fx: str) -> tuple[int, int]:
         return int(self.sl.get_control(fx, "type") or 0), int(self.sl.get_control(fx, "model") or 0)
@@ -177,7 +187,7 @@ class SLClientHandler(DispatchedOSCRequestHandler):
 
     def sl_control_handler(self, channel: str, ctrl: str, value: float) -> None:
         if channel in self.all_channels:
-            self.send_message("/channel/%s/%s" % (channel, ctrl), value)
+            self.send_channel_control(channel, ctrl, value)
 
 #        # PAGE "Equalizer"
         if channel == "geq0":

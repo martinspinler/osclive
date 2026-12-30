@@ -74,36 +74,6 @@ geq_freqs = [
 
 
 class ElementTOSC(tosc.ElementTOSC):
-    script_float2db = f"""
-function float2db(val)
-    local ret = (36.1 * math.log(val * 100 + 0.1) - 156.25)
-    if (ret < -100) then
-        return "-oo dB"
-    end
-    return string.format("%.1f dB", ret)
-end
-
-function onReceiveOSC(msg, connections)
-    local path = msg[1]
-    local args = msg[2]
-    local i
-    self.values["text"] = float2db(args[1].value)
-    return true
-end"""
-    script_float2db15 = f"""
-function float2db(val)
-    local ret = (val - 0.5) * 30
-    return string.format("%.1f dB", ret)
-end
-
-function onReceiveOSC(msg, connections)
-    local path = msg[1]
-    local args = msg[2]
-    local i
-    self.values["text"] = float2db(args[1].value)
-    return true
-end"""
-
     # Hide the control when it gets an empty label, other messages are handled as usual
     script_hide_unused = """
 function onReceiveOSC(msg, connections)
@@ -113,19 +83,6 @@ function onReceiveOSC(msg, connections)
     end
     return false
 end"""
-
-    script_float2eq = """
-function onReceiveOSC(msg, connections)
-    local val = msg[2][1].value
-    local a = math.log({a})
-    local b = math.log({b}) - a
-    self.values["text"] = string.format("%.0f Hz", math.exp(b*val+a))
-    return true
-end"""
-
-    script_float2eqlow = script_float2eq.format(a=36, b=465)
-    script_float2eqmid = script_float2eq.format(a=260, b=3500)
-    script_float2eqhigh= script_float2eq.format(a=1400, b=18000)
 
     def __init__(self, parent):
         tosc.ElementTOSC.__init__(self, parent)
@@ -142,6 +99,12 @@ end"""
         if type(path) == str:
             path = [tosc.Partial(value=path)]
         self.createOSC(tosc.OSC(path=path, arguments=arguments, **osc))
+
+    def createValueLabel(self, frame, path):
+        """Real value of the control as a text, received from the server"""
+        l = self.createElement(CT.LABEL, 'value', frame, md(background=0, color=colors.white))
+        l.createOSCDP(path + '/value', arguments=[tosc.Partial(type="VALUE", conversion="STRING", value="text")], osc={"send": "0"})
+        return l
 
     def createTabProperties(self, text, color):
         tabColorProps = ['tabColorOff', 'tabColorOn', 'textColorOff', 'textColorOn']
@@ -180,7 +143,6 @@ end"""
 
         e = p.createElement(CT.FADER, 'gain', resizeFrame(frame, h=-60), props)
 
-        y = int((frame[3] - 80) * 0.25) + 20
         color = colors.white
         l = p.createElement(CT.LABEL, 'label', setFrame(frame, y=frame[3]-20, h=20), md(color=color, background=0))
         if 'label_path' in kwargs:
@@ -189,9 +151,8 @@ end"""
             path=[tosc.Partial(type="CONSTANT", value=l.path)]
         l.createOSC(tosc.OSC(path=path, triggers=[tosc.Trigger(var="text")], arguments=[tosc.Partial(type="VALUE", value="text")]))
 
-        g = p.createElement(CT.LABEL, 'gain', setFrame(frame, y=y, h=20), md(color=color, background=0))
-        g.createOSCDP(kwargs['path'] if 'path' in kwargs else None)
-        g.createProperty(pf.build("script", ElementTOSC.script_float2db))
+        # Between the fader and the name, where the finger doesn't hide it
+        p.createValueLabel(setFrame(frame, y=frame[1]+frame[3]-58, h=20), kwargs.get('path', e.path))
 
         return e
 
@@ -288,9 +249,12 @@ def createPageChannel(page, frame):
 
             if is_input:
                 p.createElement(CT.FADER, 'pan', (f[0] + 80, y[0], f[2] // 2, 60), md(orientation=1, centered=1)).createOSCDP()
+                p.createValueLabel((f[2] // 2 + 80, y[0], 80, 60), p.path + '/pan')
             if not is_main:
                 p.createElement(CT.FADER, 'hpffreq', (f[0] + 80, y[1], f[2] // 2, 60), md(orientation=1)).createOSCDP()
+                p.createValueLabel((f[2] // 2 + 80, y[1], 80, 60), p.path + '/hpffreq')
             p.createElement(CT.FADER, 'gatethresh', (f[0] + 80, y[2], f[2] // 2, 60), md(orientation=1)).createOSCDP()
+            p.createValueLabel((f[2] // 2 + 80, y[2], 80, 60), p.path + '/gatethresh')
 
             # Compressor
             p = ctrl_pages[1]
@@ -309,7 +273,11 @@ def createPageChannel(page, frame):
             ]
             for i, item in enumerate(items):
                 name, label = item
-                comp.createLabeledFader(((i+1)*80, 20, 60, pad(frame)[3]-2*padding), name, label).createOSCDP()
+                x, h = 120 + i*140, pad(frame)[3]
+                comp.createValueLabel((x, 0, 100, 24), comp.path + name)
+                comp.createElement(CT.FADER, name, (x, 28, 100, h-56), {}).createOSCDP()
+                l = comp.createElement(CT.LABEL, name + '_label', (x, h-24, 100, 24), md(background=0, color=colors.white))
+                l.createValue(Value(key="text", default=label))
 
             p = ctrl_pages[2]
 
@@ -326,18 +294,11 @@ def createPageChannel(page, frame):
 
             items = [("low", "Low"), ("mid", "Mid"), ("high", "High")]
             for i, (name, label) in enumerate(items):
-                eq.createElement(CT.FADER, name + 'freq', (x1[i], 0, 60, eq.getH()), {'centered': 1}).createOSCDP()
+                eq.createElement(CT.FADER, name + 'freq', (x1[i], 26, 60, eq.getH() - 26), {'centered': 1}).createOSCDP()
                 eq.createElement(CT.RADIAL, name + 'gain', (x2[i], 0, item2w, item2w), {'shape': 2, 'centered': 1}).createOSCDP()
 
-                l = eq.createElement(CT.LABEL, name + 'freq', (x1[i], 0, 60, eq.getH()), md(background=0))
-                l.createOSCDP()
-                l.createProperty(pf.build("script", getattr(ElementTOSC, f"script_float2eq{name}")))
-
-                l = eq.createElement(CT.LABEL, name + 'gain', (x2[i], 0, item2w, item2w), md(background=0))
-                l.createOSCDP()
-                # TODO: fix compute function
-                l.createProperty(pf.build("script", ElementTOSC.script_float2db15))
-
+                eq.createValueLabel((x1[i], 0, 64, 24), eq.path + name + 'freq')
+                eq.createValueLabel((x2[i], 0, item2w, item2w), eq.path + name + 'gain')
 
             items = [
                 ("low", "Low"),

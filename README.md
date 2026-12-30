@@ -125,7 +125,8 @@ Sent only by the server:
 | Control         | Description                                                       |
 |-----------------|-------------------------------------------------------------------|
 | `level`, `peak` | Input level and its held peak, integer from 0 to 16 (inputs only) |
-| `label`         | Name of the channel from the configuration file                   |
+| `label`         | Name of the channel from the configuration file or a default one  |
+| `<control>/value` | Real value of `gain`, `pan`, the sends, `hpffreq`, `gatethresh` and of the compressor and equalizer parameters as a text with an unit, for example `-6.0 dB` |
 
 ## Graphic equalizer
 

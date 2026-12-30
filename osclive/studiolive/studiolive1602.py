@@ -1,4 +1,6 @@
-from typing import Union
+import math
+
+from typing import Callable, Union
 from dataclasses import dataclass
 
 from .backend import SLTypeInt, SLTypeGain, StudioLiveDevice
@@ -127,6 +129,83 @@ SL1602CtrlsFx_raw1394: RawControlDict = {
 }
 
 
+def _raw_value(control: float) -> int:
+    """The byte which the raw backend writes for the control value 0 - 1"""
+    return max(0, min(255, int(control * 255 + 0.5)))
+
+
+def _curve(points: tuple[float, ...], raw: int) -> float:
+    """Curve with 17 points, which split the range 0 - 256 to 16 equal linear segments"""
+    segment = raw // 16
+    frac = raw / 16 - segment
+    return points[segment] * (1 - frac) + points[segment + 1] * frac
+
+
+def _text_db(gain: float) -> str:
+    # Adding zero removes the sign of -0.0
+    return "%.1f dB" % (round(20 * math.log10(gain), 1) + 0) if gain > 0 else "-oo dB"
+
+
+def _text_hz(freq: float) -> str:
+    return "%.0f Hz" % freq if freq < 999.5 else "%.2f kHz" % (freq / 1000)
+
+
+_FADER = (0, 66, 101, 111, 160, 224, 327, 621, 762, 849, 1014, 1225, 1409, 1542, 1906, 2235, 3316)
+_RESPONSE = (0.2, 0.2, 0.5, 1, 2.5, 5, 7.5, 10, 20, 30, 40, 50, 75, 100, 125, 150, 180)
+_HPF = (20, 27, 35, 48, 65, 82, 115, 150, 210, 280, 370, 490, 700, 850, 1100, 1300, 1500)
+_EQ_FREQS = (33, 39, 47, 57, 68, 82, 98, 118, 141, 170, 203, 244, 293, 352, 422, 506, 608, 729, 875, 1050,
+             1260, 1512, 1814, 2177, 2613, 3135, 3762, 4514, 5417, 6501, 7801, 9361, 11233, 13480, 16176, 19411, 20000)
+
+
+def _fader(raw: int) -> str:
+    # The lowest positions are silent
+    return _text_db((raw - 6) * _curve(_FADER, raw) / 2**18 if raw > 6 else 0)
+
+
+def _send(raw: int) -> str:
+    # Unity in the middle
+    return _text_db(raw**2 * 1032 / 2**24)
+
+
+def _pan(raw: int) -> str:
+    pos = round((raw - 128) / 1.27)
+    return "C" if pos == 0 else "%s %d" % ("L" if pos < 0 else "R", min(abs(pos), 100))
+
+
+def _ratio(raw: int) -> str:
+    ratio = 1 / (1 - raw / 256)
+    return ("%.1f:1" if ratio < 20 else "%.0f:1") % ratio
+
+
+def _response(raw: int) -> str:
+    time = _curve(_RESPONSE, raw)
+    return ("%.1f ms" if time < 10 else "%.0f ms") % time
+
+
+# Real values of the channel controls as a text, for the raw value 0 - 255
+_CHANNEL_VALUES: dict[str, Callable[[int], str]] = {
+    "gain":         _fader,
+    "pan":          _pan,
+    **{s: _send for s in ("aux1", "aux2", "aux3", "aux4", "fxa", "fxb")},
+    "hpffreq":      lambda raw: _text_hz(_curve(_HPF, raw)),
+    "gatethresh":   lambda raw: "%.1f dB" % ((raw - 255) * 3 / 8),
+    "compthresh":   lambda raw: "%.1f dB" % ((raw - 255) / 4),
+    "compratio":    _ratio,
+    "compresponse": _response,
+    "compgain":     lambda raw: "%.1f dB" % (raw / 8),
+    "eqlowfreq":    lambda raw: _text_hz(_curve(_EQ_FREQS[0:17], raw)),
+    "eqmidfreq":    lambda raw: _text_hz(_curve(_EQ_FREQS[11:28], raw)),
+    "eqhighfreq":   lambda raw: _text_hz(_curve(_EQ_FREQS[20:37], raw)),
+    **{s: lambda raw: "%.1f dB" % ((raw - 128) / 8) for s in ("eqlowgain", "eqmidgain", "eqhighgain")},
+}
+
+
+def channel_value_text(control: str, value: float) -> str | None:
+    """Real value of the channel control with an unit, None for controls without it."""
+    fn = _CHANNEL_VALUES.get(control)
+    return fn(_raw_value(value)) if fn else None
+
+
 @dataclass(frozen=True)
 class FxParam:
     """Parameter of an effect: its label, format of the value and the curve.
@@ -139,8 +218,7 @@ class FxParam:
 
     def value(self, control: float) -> float:
         """Real value for the control value 0 - 1."""
-        # The mixer gets a truncated byte, the epsilon is for values which were read from it
-        raw = max(0, min(255, int(control * 255 + 1e-6)))
+        raw = _raw_value(control)
         if raw == 255:
             raw = 256
         segment = min(raw // 32, 7)
