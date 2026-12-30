@@ -104,6 +104,16 @@ function onReceiveOSC(msg, connections)
     return true
 end"""
 
+    # Hide the control when it gets an empty label, other messages are handled as usual
+    script_hide_unused = """
+function onReceiveOSC(msg, connections)
+    if string.match(msg[1], "/label$") then
+        self.visible = msg[2][1].value ~= ""
+        return true
+    end
+    return false
+end"""
+
     script_float2eq = """
 function onReceiveOSC(msg, connections)
     local val = msg[2][1].value
@@ -408,6 +418,57 @@ def createPageEqualizer(p, frame):
     p.createLabeledButton((80, 10), 'reset', 'Reset', md(color=colors.redsh)).createOSCDP()
 
 
+# Rows of the effect selector: color and (index of the effect in FX_MODELS of the server, text)
+fx_effects = [
+    (colors.blue, [(0, "Ambience"), (1, "Small Room"), (2, "Bright Room"), (8, "Plate")]),
+    (colors.blue, [(3, "Small Hall"), (4, "Bright Hall"), (5, "Warm Hall"), (6, "Gated Hall"), (7, "Large Hall")]),
+    (colors.orange, [(9, "Mono Delay"), (10, "Filter Delay"), (11, "Stereo Delay"), (12, "Ping-Pong")]),
+]
+
+
+def createPageFx(page, frame):
+    half_w = frame[2] // 2
+    w = half_w - 2 * padding
+    text_args = [tosc.Partial(type="VALUE", conversion="STRING", value="text")]
+    nparams = 6
+
+    for k, x in enumerate(["a", "b"]):
+        g = page.createElement(CT.GROUP, "fx" + x, setFrame(frame, x=k * half_w, w=half_w))
+        g.path = "/fx/" + x
+
+        # Name of the selected effect, received from the server
+        title = g.createElement(CT.LABEL, "title", (padding, 6, 60, 24), md(background=0, color=colors.white))
+        title.createValue(Value(key="text", default="FX " + x.upper()))
+        g.createElement(CT.LABEL, "name", (padding + 60, 6, w - 120, 24),
+                        md(background=0, color=colors.white)).createOSCDP(arguments=text_args)
+
+        # Effect selector. The server keeps just the button of the selected effect on.
+        bh, gap = 36, 4
+        for row, (color, effects) in enumerate(fx_effects):
+            bw = (w + gap) // len(effects)
+            for col, (index, text) in enumerate(effects):
+                fr = (padding + col * bw, 34 + row * (bh + gap), bw - gap, bh)
+                g.createLabeledButton(fr, "effect/%d" % index, text, md(color=color, buttonType=1)).createOSCDP()
+
+        # Parameters, the unused ones are hidden
+        fw = w // nparams
+        ftop, fbot = 34 + len(fx_effects) * (bh + gap) + 6, frame[3] - 26
+        for i in range(nparams):
+            fx = padding + i * fw
+            name = "param%d" % i
+
+            g.createElement(CT.LABEL, name + "_value", (fx, ftop, fw - 4, 22), md(background=0, color=colors.white),
+                            path="/%s/value" % name).createOSCDP(arguments=text_args)
+
+            f = g.createElement(CT.FADER, name, (fx, ftop + 24, fw - 8, fbot - ftop - 24), md(color=colors.gr))
+            f.createOSCDP()
+            f.createOSCDP("/fx/%s/%s/label" % (x, name), osc={"send": "0"})
+            f.createProperty(pf.build("script", ElementTOSC.script_hide_unused))
+
+            g.createElement(CT.LABEL, name + "_label", (fx, fbot, fw - 4, 24), md(background=0, color=colors.white),
+                            path="/%s/label" % name).createOSCDP(arguments=text_args)
+
+
 def main():
     name = "StudioLive1602"
     filename = str(Path.home() / "Documents" / "TouchOSC" / (name + ".tosc"))
@@ -428,6 +489,7 @@ def main():
         ("channel",   "Channel", createPageChannel),
         ("mixer",     "Mixer", createPageMixer),
         ("aux",       "Sends", createPageAux),
+        ("fx",        "FX", createPageFx),
         ("misc",      "Misc", createPageMisc),
         ("equalizer", "Equalizer", createPageEqualizer),
     ]
