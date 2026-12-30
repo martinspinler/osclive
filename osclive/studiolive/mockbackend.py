@@ -13,8 +13,12 @@ import time
 import random
 import threading
 
+from typing import Iterable
+
 from .backend import SLBackend, SLChannel, SLValue
-from .studiolive1602 import SL1602EqFreqs
+from .studiolive1602 import (
+    SL1602CtrlsAux_raw1394, SL1602CtrlsFxBus_raw1394, SL1602CtrlsMain_raw1394, SL1602EqFreqs
+)
 
 
 # Channel controls (keys from SL1602CtrlsIn_raw1394)
@@ -29,7 +33,6 @@ _INPUT_CTRLS = [
     "eqlowshelf", "eqmidhiq", "eqhighshelf",
     "eqlowfreq", "eqmidfreq", "eqhighfreq",
     "eqlowgain", "eqmidgain", "eqhighgain",
-    "toMain",
 ]
 
 _DEFAULTS = {
@@ -47,7 +50,6 @@ _DEFAULTS = {
     "eqlowshelf": 0, "eqmidhiq": 0, "eqhighshelf": 0,
     "eqlowfreq": 0.2, "eqmidfreq": 0.5, "eqhighfreq": 0.8,
     "eqlowgain": 0.5, "eqmidgain": 0.5, "eqhighgain": 0.5,
-    "toMain": 1,
 }
 
 
@@ -56,6 +58,10 @@ def _make_ctrls(extra: dict[str, SLValue] | None = None) -> dict[str, SLValue]:
     if extra:
         ctrls.update(extra)
     return ctrls
+
+
+def _make_bus_ctrls(names: Iterable[str]) -> dict[str, SLValue]:
+    return {c: _DEFAULTS.get(c, 0) for c in names}
 
 
 class SLMockBackend(SLBackend):
@@ -67,10 +73,10 @@ class SLMockBackend(SLBackend):
         # Build channels matching StudioLive 16.0.2 layout
         self.channels: dict[str, SLChannel] = {
             **{f"ch{i + 1}": SLChannel(f"ch{i + 1}", _make_ctrls({"linkstereo": 0} if i >= 8 else None)) for i in range(12)},
-            **{f"aux{i + 1}": SLChannel(f"aux{i + 1}", _make_ctrls()) for i in range(4)},
-            "fxa": SLChannel("fxa", _make_ctrls()),
-            "fxb": SLChannel("fxb", _make_ctrls()),
-            "main": SLChannel("main", _make_ctrls()),
+            **{f"aux{i + 1}": SLChannel(f"aux{i + 1}", _make_bus_ctrls(SL1602CtrlsAux_raw1394)) for i in range(4)},
+            "fxa": SLChannel("fxa", {**_make_bus_ctrls(SL1602CtrlsFxBus_raw1394), "toMain": 1}),
+            "fxb": SLChannel("fxb", {**_make_bus_ctrls(SL1602CtrlsFxBus_raw1394), "toMain": 1}),
+            "main": SLChannel("main", _make_bus_ctrls(SL1602CtrlsMain_raw1394)),
             # Graphic EQ channel
             "geq0": SLChannel("geq0", {
                 "enable": 0,

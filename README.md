@@ -100,13 +100,14 @@ Values are numbers in the range from 0 to 1, switches use just 0 and 1.
 |-----------------------------------------------------------------|-------------------------------------------|
 | `gain`, `pan`                                                   | Fader and panorama (0.5 = center)         |
 | `aux1` - `aux4`, `fxa`, `fxb`                                   | Sends                                     |
-| `mute`, `solo`, `post`, `phantom`, `phase`, `firewire`, `toMain` | Switches                                |
+| `mute`, `solo`, `post`, `phantom`, `phase`, `firewire`          | Switches                                  |
+| `toMain`                                                        | Assign to main (`fxa` and `fxb` only)     |
 | `linkedpan`                                                     | Panorama of linked channels (not in UC)   |
 | `linkstereo`                                                    | Stereo link (stereo inputs only)          |
 | `hpf`, `hpffreq`                                                | High-pass filter: enable, frequency       |
 | `gate`, `gatethresh`                                            | Gate: enable, threshold                   |
 | `comp`, `compauto`, `complimit`                                 | Compressor switches: enable, auto, limit  |
-| `compthresh`, `compratio`, `compresponse`, `compgain`           | Compressor parameters                     |
+| `compthresh`, `compratio`, `compresponse`, `compgain`           | Compressor parameters, response = attack  |
 | `eqlow`, `eqmid`, `eqhigh`                                      | Equalizer: enable band                    |
 | `eqlowfreq`, `eqmidfreq`, `eqhighfreq`                          | Equalizer: frequency                      |
 | `eqlowgain`, `eqmidgain`, `eqhighgain`                          | Equalizer: gain                           |

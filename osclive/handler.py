@@ -48,6 +48,8 @@ class SLClientHandler(DispatchedOSCRequestHandler):
                 self.map(f"/channel/{channel}/{control}", self.channel_control_handler, channel, control)
 
             for control in ["panreset", "peak_reset"]:
+                if control == "panreset" and "pan" not in self.sl.channels[channel].ctrls:
+                    continue
                 self.map(f"/channel/{channel}/{control}", self.channel_control_extra_handler, channel, control)
 
         ch = "geq0"

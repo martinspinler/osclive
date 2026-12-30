@@ -71,7 +71,7 @@ SL1602CtrlsIn_raw1394: RawControlDict = {
     "complimit":        SLBit(108, 0),
     "compthresh":       SLNibblePair(71),
     "compratio":        SLNibblePair(73),
-    "compresponse":     SLNibblePair(75),
+    "compresponse":     SLNibblePair(75),   # Attack
     "compgain":         SLNibblePair(79),
 
     "eqlow":            SLBit(110, 1),
@@ -86,8 +86,26 @@ SL1602CtrlsIn_raw1394: RawControlDict = {
     "eqlowgain":        SLNibblePair(63),
     "eqmidgain":        SLNibblePair(67),
     "eqhighgain":       SLNibblePair(69),
+}
 
-    "toMain":           SLBit(113, 3)
+# Controls which exist only on input channels, not on the aux/FX/main buses.
+SL1602BusDrop = ["pan", "linkedpan", "aux1", "aux2", "aux3", "aux4", "fxa", "fxb",
+                 "phantom", "firewire", "phase", "post"]
+
+# Aux and FX buses: the sends, pan and input source switches don't exist
+SL1602CtrlsAux_raw1394: RawControlDict = {
+    k: v for k, v in SL1602CtrlsIn_raw1394.items() if k not in SL1602BusDrop
+}
+
+# FX buses are aux buses plus the assign to main
+SL1602CtrlsFxBus_raw1394: RawControlDict = {
+    **SL1602CtrlsAux_raw1394,
+    "toMain":           SLBit(113, 3),
+}
+
+# Main bus: additionally no high-pass filter and no solo
+SL1602CtrlsMain_raw1394: RawControlDict = {
+    k: v for k, v in SL1602CtrlsAux_raw1394.items() if k not in ("hpf", "hpffreq", "solo")
 }
 
 # Only channels 9/10 - 15/16
@@ -102,9 +120,12 @@ SL1602CtrlsGeq_raw1394: RawControlDict = {
 }
 
 SL1602CtrlsFx_raw1394: RawControlDict = {
-    "fxtype":         SLNibblePair(5, SLTypeInt),
+    "preset":         SLShortInt(4),    # Number of the recalled preset, from 0
+    "type":           SLShortInt(5),    # 0 = reverb, 1 = delay
+    "model":          SLShortInt(6),    # Kind of the reverb or delay
     **{"param%d" % i: SLNibblePair(i*2+7) for i in range(6)}
 }
+
 
 SL1602CtrlsMidiConfig_raw1394: RawControlDict = {
     "control_mode":     SLShortInt(3),
@@ -122,7 +143,8 @@ SL1602CtrlsMidiConfig_raw1394: RawControlDict = {
 
 SL1602Status_raw1394: RawControlDict = {
     "sel_channel":      SLShortInt(4),
-    "meters":           SLNibblePair(5, SLTypeInt),
+    "meters":           SLShortInt(5),  # 1 = inputs, 2 = outputs, 3 = GR, 4 = locate
+    "locate":           SLShortInt(6),
 
     "modified_main":    SLBit(10, 0),
     "modified_fxa":     SLBit(10, 1),
@@ -164,6 +186,9 @@ SL1602CtrlsMasters_raw1394: RawControlDict = {
     "fxagain":            SLNibblePair(32, SLTypeGain),
     "fxbgain":            SLNibblePair(34, SLTypeGain),
     "monLevelPhones":     SLNibblePair(28),
+    "talkbackLevel":      SLNibblePair(30),
+    "tapeLevel":          SLNibblePair(38),
+    "monTape":            SLBit(47, 0),
     "monMain":            SLBit(47, 1),
     "monSolo":            SLBit(47, 2),
     "monFirewire":        SLBit(47, 3),
@@ -194,6 +219,13 @@ SL1602CtrlsMasters_raw1394: RawControlDict = {
     "aux2->post":         SLBit(44, 1),
     "aux3->post":         SLBit(44, 2),
     "aux4->post":         SLBit(44, 3),
+    # Position of the pre source: probably 0 = Pre 1, 1 = Pre 2
+    "aux1->pre2":         SLBit(57, 0),
+    "aux2->pre2":         SLBit(57, 1),
+    "aux3->pre2":         SLBit(57, 2),
+    "aux4->pre2":         SLBit(57, 3),
+    "fxa->pre2":          SLBit(55, 2),
+    "fxb->pre2":          SLBit(55, 3),
 }
 
 SL1602CtrlsIn_uc: UCControlDict = {
@@ -241,11 +273,29 @@ SL1602CtrlsIn_uc: UCControlDict = {
     "eqhigh":       3072,
     # Unknown parameters
     "Unknown1":     3002,
-    "toMain":       3059,
+    "Unknown2":     3059,
     "Unknown3":     3070,
     "Unknown4":     3075,
     "Unknown5":     3077,
     "Unknown6":     3078,
+}
+
+# Controls which exist only on input channels (see SL1602BusDrop)
+SL1602BusDrop_uc = ["pan", "linkstereo", "aux1", "aux2", "aux3", "aux4", "fxa", "fxb",
+                    "phantom", "firewire", "phase", "Unknown2"]
+
+SL1602CtrlsAux_uc: UCControlDict = {
+    k: v for k, v in SL1602CtrlsIn_uc.items() if k not in SL1602BusDrop_uc
+}
+
+# FX buses are aux buses plus the assign to main
+SL1602CtrlsFxBus_uc: UCControlDict = {
+    **SL1602CtrlsAux_uc,
+    "toMain":       3059,
+}
+
+SL1602CtrlsMain_uc: UCControlDict = {
+    k: v for k, v in SL1602CtrlsAux_uc.items() if k not in ("hpf", "hpffreq")
 }
 
 SL1602CtrlsGeq_uc: UCControlDict = {
@@ -286,7 +336,10 @@ SL1602CtrlsMasters_uc: UCControlDict = {
 }
 
 SL1602CtrlsFx_uc: UCControlDict = {
-    "param%d" % i: i for i in range(9)
+    "preset":       0,
+    "type":         1,
+    "model":        2,
+    **{"param%d" % i: i + 3 for i in range(6)}
 }
 
 SL1602CtrlsSlMixer_uc: UCControlDict = {
@@ -299,10 +352,10 @@ SL1602Channels_uc = {
     # Main channels
     **{"ch%d"  % (i+1): UCInputChannel("in%d,0" % (i), SL1602CtrlsIn_uc,         False) for i in range(8)},
     **{"ch%d"  % (i+1): UCInputChannel("in%d,0" % (i), SL1602CtrlsIn_uc,          True) for i in range(8, 12)},
-    **{"aux%d" % (i+1): UCInputChannel("in%d,0" % (i+12), SL1602CtrlsIn_uc,      False) for i in range(4)},
-    "main": UCInputChannel("in16,0", SL1602CtrlsIn_uc),
-    "fxa": UCInputChannel("in17,0", SL1602CtrlsIn_uc),
-    "fxb": UCInputChannel("in18,0", SL1602CtrlsIn_uc),
+    **{"aux%d" % (i+1): UCInputChannel("in%d,0" % (i+12), SL1602CtrlsAux_uc,      False) for i in range(4)},
+    "main": UCInputChannel("in16,0", SL1602CtrlsMain_uc),
+    "fxa": UCInputChannel("in17,0", SL1602CtrlsFxBus_uc),
+    "fxb": UCInputChannel("in18,0", SL1602CtrlsFxBus_uc),
 
     # Misc channels
     "masters":      UCInputChannel("masters", SL1602CtrlsMasters_uc),
@@ -315,10 +368,10 @@ SL1602Channels_uc = {
 SL1602Channels_raw1394 = {
     **{"ch%d"  % (i+1): RawInputChannel(i, SL1602CtrlsIn_raw1394,    1) for i in range(8)},
     **{"ch%d"  % (i+1): RawInputChannel(i, SL1602CtrlsStereoIn_raw1394, 2) for i in range(8, 12)},
-    **{"aux%d" % (i+1): RawInputChannel(i+12, SL1602CtrlsIn_raw1394, 1) for i in range(4)},
-    "main":     RawInputChannel(16, SL1602CtrlsIn_raw1394, 2),
-    "fxa":      RawInputChannel(17, SL1602CtrlsIn_raw1394),
-    "fxb":      RawInputChannel(18, SL1602CtrlsIn_raw1394),
+    **{"aux%d" % (i+1): RawInputChannel(i+12, SL1602CtrlsAux_raw1394, 1) for i in range(4)},
+    "main":     RawInputChannel(16, SL1602CtrlsMain_raw1394, 2),
+    "fxa":      RawInputChannel(17, SL1602CtrlsFxBus_raw1394),
+    "fxb":      RawInputChannel(18, SL1602CtrlsFxBus_raw1394),
     "geq0":     RawGeq(0, SL1602CtrlsGeq_raw1394),
     "fx0":      RawFx(0, SL1602CtrlsFx_raw1394),
     "fx1":      RawFx(1, SL1602CtrlsFx_raw1394),
