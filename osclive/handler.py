@@ -1,7 +1,7 @@
 import re
 
 from .studiolive import SLRemote
-from .studiolive.studiolive1602 import FX_MODELS, channel_value_text
+from .studiolive.studiolive1602 import FX_MODELS, PAN_CENTER, channel_value_text
 
 from .osc import OscValue
 from .osc.server import DispatchedOSCRequestHandler
@@ -221,7 +221,7 @@ class SLClientHandler(DispatchedOSCRequestHandler):
 
     def channel_control_extra_handler(self, addr: str, ch: str, ctrl: str, value: OscValue = 0) -> None:
         if ctrl == "panreset":
-            self.sl.set_control(ch, "pan", 0.5)
+            self.sl.set_control(ch, "pan", PAN_CENTER)
 
         if ctrl == "peak_reset":
             self.peaks[ch] = -1

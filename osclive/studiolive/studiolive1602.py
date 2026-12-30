@@ -134,6 +134,10 @@ def _raw_value(control: float) -> int:
     return max(0, min(255, int(control * 255 + 0.5)))
 
 
+# Center of the panorama, the same as the mixer sets by the recall of the scene Zero Out
+PAN_CENTER = 120 / 255
+
+
 def _curve(points: tuple[float, ...], raw: int) -> float:
     """Curve with 17 points, which split the range 0 - 256 to 16 equal linear segments"""
     segment = raw // 16
@@ -143,7 +147,7 @@ def _curve(points: tuple[float, ...], raw: int) -> float:
 
 def _text_db(gain: float) -> str:
     # Adding zero removes the sign of -0.0
-    return "%.1f dB" % (round(20 * math.log10(gain), 1) + 0) if gain > 0 else "-oo dB"
+    return "%.1f dB" % (round(20 * math.log10(gain), 1) + 0) if gain > 0 else "-∞ dB"
 
 
 def _text_hz(freq: float) -> str:
@@ -151,6 +155,7 @@ def _text_hz(freq: float) -> str:
 
 
 _FADER = (0, 66, 101, 111, 160, 224, 327, 621, 762, 849, 1014, 1225, 1409, 1542, 1906, 2235, 3316)
+_PAN = (0, 0, 11, 21, 32, 43, 53, 64, 64, 75, 85, 96, 107, 117, 127, 127, 127)
 _RESPONSE = (0.2, 0.2, 0.5, 1, 2.5, 5, 7.5, 10, 20, 30, 40, 50, 75, 100, 125, 150, 180)
 _HPF = (20, 27, 35, 48, 65, 82, 115, 150, 210, 280, 370, 490, 700, 850, 1100, 1300, 1500)
 _EQ_FREQS = (33, 39, 47, 57, 68, 82, 98, 118, 141, 170, 203, 244, 293, 352, 422, 506, 608, 729, 875, 1050,
@@ -168,8 +173,11 @@ def _send(raw: int) -> str:
 
 
 def _pan(raw: int) -> str:
-    pos = round((raw - 128) / 1.27)
-    return "C" if pos == 0 else "%s %d" % ("L" if pos < 0 else "R", min(abs(pos), 100))
+    # The mixer has a flat center at 112 - 129 and both ends are flat too
+    pos = int(_curve(_PAN, raw)) - 64
+    if pos == 0:
+        return "C"
+    return "L %d" % round(-pos / 0.64) if pos < 0 else "R %d" % round(pos / 0.63)
 
 
 def _ratio(raw: int) -> str:
