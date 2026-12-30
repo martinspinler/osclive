@@ -110,7 +110,7 @@ class RawMasters(RawBaseChannel):
     length: int = dfi(57)
     offset: int = dfi(2)
 
-# Notes (see also docs/dice-firmware.md):
+# Notes (see also docs/mixer-protocol.md):
 # Meters purpose / Fader locate: f0 6c 02 04 f7 | 1=Inputs, 2=Outputs, 3=GR, 4=Locate
 # MIDI control: f0 53 00 00 00 00 00 00 00 00 00 00 00 00 07 0f 07 0f 07 0f 07 0f 07 0f 00 01 f7
 # Change ACK  : f0 10 f7
