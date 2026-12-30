@@ -188,6 +188,14 @@ def build_channel_detail(ch):
                label="Solo", colorWidget=C_YELLOW),
     ]
 
+    # The buses don't have all controls of the inputs
+    missing = []
+    if ch not in CHAN:
+        missing += ["panreset", "pan", "phantom", "phase", "firewire", "post"]
+    if ch == "main":
+        missing += ["hpf", "hpffreq", "solo"]
+    gen_widgets = [w for w in gen_widgets if w["id"] not in [f"ch_{ch}_{ctrl}" for ctrl in missing]]
+
     # --- Comp tab ---
     # 3 buttons on top, 4 vertical faders below
     comp_widgets = [
@@ -343,9 +351,10 @@ def build_meters_page():
         widgets.append(button(f"meter_{ch}_mute", ch, "mute",
                               top=67, left=x, width=w, height=8,
                               label="Mute", colorWidget=C_RED))
-        widgets.append(button(f"meter_{ch}_solo", ch, "solo",
-                              top=76, left=x, width=w, height=8,
-                              label="Solo", colorWidget=C_YELLOW))
+        if ch != "main":
+            widgets.append(button(f"meter_{ch}_solo", ch, "solo",
+                                  top=76, left=x, width=w, height=8,
+                                  label="Solo", colorWidget=C_YELLOW))
         if ch in CHAN:
             widgets.append(button(f"meter_{ch}_fw", ch, "firewire",
                                   top=85, left=x, width=w, height=6,

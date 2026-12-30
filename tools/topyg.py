@@ -257,22 +257,30 @@ def createPageChannel(page, frame):
             # Common
             p.color = colors.gr
 
-            p.createLabeledButton((0, y[0]), 'panreset', 'Pan').createOSCDP()
-            p.createLabeledButton((0, y[1]), 'hpf', 'HPF', {'buttonType': 1}).createOSCDP()
+            # The buses don't have all controls of the inputs
+            is_input = ch in CHAN
+            is_main = ch == 'main'
+
+            if is_input:
+                p.createLabeledButton((0, y[0]), 'panreset', 'Pan').createOSCDP()
+            if not is_main:
+                p.createLabeledButton((0, y[1]), 'hpf', 'HPF', {'buttonType': 1}).createOSCDP()
             p.createLabeledButton((0, y[2]), 'gate', 'Gate', {'buttonType': 1}).createOSCDP()
 
-            p.createLabeledButton((f[2]//2 + 160, y[0]), 'phantom', 'Phantom', md(color=colors.blue, buttonType=1)).createOSCDP()
-            p.createLabeledButton((f[2]//2 + 260, y[0]), 'phase', 'Phase', md(color=colors.blue, buttonType=1)).createOSCDP()
-            p.createLabeledButton((f[2]//2 + 160, y[1]), 'firewire', 'FireWire', md(color=colors.orange, buttonType=1)).createOSCDP()
-            p.createLabeledButton((f[2]//2 + 260, y[1]), 'post', 'Post', md(color=colors.blue, buttonType=1)).createOSCDP()
+            if is_input:
+                p.createLabeledButton((f[2]//2 + 160, y[0]), 'phantom', 'Phantom', md(color=colors.blue, buttonType=1)).createOSCDP()
+                p.createLabeledButton((f[2]//2 + 260, y[0]), 'phase', 'Phase', md(color=colors.blue, buttonType=1)).createOSCDP()
+                p.createLabeledButton((f[2]//2 + 160, y[1]), 'firewire', 'FireWire', md(color=colors.orange, buttonType=1)).createOSCDP()
+                p.createLabeledButton((f[2]//2 + 260, y[1]), 'post', 'Post', md(color=colors.blue, buttonType=1)).createOSCDP()
             p.createLabeledButton((f[2]//2 + 160, y[2]), 'mute', 'Mute', md(color=colors.redsh, buttonType=1)).createOSCDP()
-            p.createLabeledButton((f[2]//2 + 260, y[2]), 'solo', 'Solo', md(color=colors.yellow, buttonType=1)).createOSCDP()
+            if not is_main:
+                p.createLabeledButton((f[2]//2 + 260, y[2]), 'solo', 'Solo', md(color=colors.yellow, buttonType=1)).createOSCDP()
 
-            SW2 = Frame(*f).w - 5 * (60 + 20)
-            items = ["pan", "hpffreq", "gatethresh"]
-            p.createElement(CT.FADER, items[0], (f[0] + 80, y[0], f[2] // 2, 60), md(orientation=1, centered=1)).createOSCDP()
-            p.createElement(CT.FADER, items[1], (f[0] + 80, y[1], f[2] // 2, 60), md(orientation=1)).createOSCDP()
-            p.createElement(CT.FADER, items[2], (f[0] + 80, y[2], f[2] // 2, 60), md(orientation=1)).createOSCDP()
+            if is_input:
+                p.createElement(CT.FADER, 'pan', (f[0] + 80, y[0], f[2] // 2, 60), md(orientation=1, centered=1)).createOSCDP()
+            if not is_main:
+                p.createElement(CT.FADER, 'hpffreq', (f[0] + 80, y[1], f[2] // 2, 60), md(orientation=1)).createOSCDP()
+            p.createElement(CT.FADER, 'gatethresh', (f[0] + 80, y[2], f[2] // 2, 60), md(orientation=1)).createOSCDP()
 
             # Compressor
             p = ctrl_pages[1]
