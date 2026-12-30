@@ -609,16 +609,17 @@ def createTextLabel(p, frame, path, text, name='label', **props):
 
 
 def createPageGroups(p, frame):
-    (mute, setup), frame = p.createSideTabs(frame, ["Groups", "Setup"])
-    createPageGroupMute(mute, frame)
+    (groups, setup), frame = p.createSideTabs(frame, ["Groups", "Setup"])
+    createPageGroupStrips(groups, frame)
     createPageGroupSetup(setup, frame)
 
 
-def createPageGroupMute(p, frame):
-    """Big mute buttons of the groups which have some members
+def createPageGroupStrips(p, frame):
+    """Common fader and mute of the groups which have some members
 
-    A button is orange when some channel of the active group isn't muted.
+    The mute is orange when some channel of the active group isn't muted.
     """
+    # TouchOSC has no automatic layout, the shown strips share the whole width
     script_arrange = """
 local shown = {{}}
 
@@ -632,17 +633,14 @@ local function arrange()
     end
     self.children.hint.visible = #list == 0
 
-    local cols = #list <= 1 and 1 or #list <= 4 and 2 or #list <= 6 and 3 or 4
-    local w = {w} / cols
-    local h = {h} / math.ceil(#list / cols)
+    local pitch = math.min({w} / #list, 260)
     for i, g in ipairs(list) do
-        local gw, gh = w - 20, h - 20
-        g.frame = Rectangle((i - 1) % cols * w + 10, math.floor((i - 1) / cols) * h + 10, gw, gh)
-        g.children.mute.frame = Rectangle(0, 0, gw, gh)
-        g.children.action.frame = Rectangle(5, 8, gw - 10, 24)
-        g.children.label.frame = Rectangle(5, gh / 2 - 45, gw - 10, 30)
-        g.children.members.frame = Rectangle(10, gh / 2 - 10, gw - 20, 50)
-        g.children.status.frame = Rectangle(5, gh - 35, gw - 10, 30)
+        local f = g.frame
+        g.frame = Rectangle((i - 1) * pitch + 8, f.y, pitch - 16, f.h)
+        for _, name in ipairs({{"label", "members", "gain", "value", "mute", "mute_label", "status"}}) do
+            local c = g.children[name]
+            c.frame = Rectangle(0, c.frame.y, pitch - 16, c.frame.h)
+        end
     end
 end
 
@@ -652,7 +650,7 @@ function onReceiveOSC(msg, connections)
         shown[i] = msg[2][1].value ~= ""
         arrange()
     end
-end""".format(count=len(GROUPS), w=frame[2], h=frame[3])
+end""".format(count=len(GROUPS), w=frame[2])
 
     p = p.createElement(CT.GROUP, 'groups', frame)
     p.path = "/group"
@@ -662,17 +660,27 @@ end""".format(count=len(GROUPS), w=frame[2], h=frame[3])
     hint = p.createElement(CT.LABEL, 'hint', (0, frame[3] // 2 - 20, frame[2], 40), md(background=0, color=colors.white))
     hint.createValue(Value(key="text", default="No groups, add their channels in Setup"))
 
-    fr = (0, 0, frame[2] // 4 - 20, frame[3] // 2 - 20)
+    pitch = frame[2] // len(GROUPS)
+    w, h = pitch - 16, frame[3] - 15
     for i, group in enumerate(GROUPS):
-        g = p.createElement(CT.GROUP, group, setFrame(fr, x=i % 4 * frame[2] // 4 + 10, y=i // 4 * frame[3] // 2 + 10))
-        b = g.createElement(CT.BUTTON, 'mute', fr, md(color=colors.redsh, buttonType=1))
+        g = p.createElement(CT.GROUP, group, (i * pitch + 8, 10, w, h))
+        createTextLabel(g, (0, 0, w, 24), f"/group/{group}/label", f"Group {group}", textSize=16)
+        # Unlike LABEL, TEXT has more lines
+        members = g.createElement(CT.TEXT, 'members', (0, 26, w, 50), md(background=0, color=colors.white, textSize=11, textAlignH=2, interactive=0))
+        members.createOSCDP(arguments=[tosc.Partial(type="VALUE", conversion="STRING", value="text")], osc={"send": "0"})
+
+        e = g.createElement(CT.FADER, 'gain', (0, 80, w, h - 180), md(color=colors.white))
+        e.createValue(Value(key="x", default="0.753"))
+        e.createOSCDP()
+        e.setColorBySwitch(f"/group/{group}/mute", dimmed(colors.white), colors.white)
+        g.createValueLabel((0, h - 97, w, 20), e.path)
+
+        b = g.createElement(CT.BUTTON, 'mute', (0, h - 72, w, 72), md(color=colors.redsh, buttonType=1))
         b.createOSCDP()
         b.setColorBySwitch(f"/group/{group}/partial", colors.orange, colors.redsh)
-        action = g.createElement(CT.LABEL, 'action', fr, md(background=0, color=colors.white))
-        action.createValue(Value(key="text", default="MUTE"))
-        createTextLabel(g, fr, f"/group/{group}/label", f"Group {group}", textSize=20)
-        createTextLabel(g, fr, f"/group/{group}/members", "", 'members')
-        createTextLabel(g, fr, f"/group/{group}/status", "", 'status', textSize=20)
+        text = g.createElement(CT.LABEL, 'mute_label', (0, h - 66, w, 34), md(background=0))
+        text.createValue(Value(key="text", default="Mute"))
+        createTextLabel(g, (0, h - 34, w, 24), f"/group/{group}/status", "", 'status')
 
 
 def createPageGroupSetup(p, frame):

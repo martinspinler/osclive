@@ -54,7 +54,7 @@ The backend is selected by a parameter:
 Names of the channels shown in the client can be set in a YAML file, which is loaded by the `-c FILE` parameter.
 See [osclive-config-example.yaml](osclive-config-example.yaml).
 
-Mute groups are stored in a separate YAML file, which is set by the `-g FILE` parameter (see [Mute groups](#mute-groups)).
+Groups of channels are stored in a separate YAML file, which is set by the `-g FILE` parameter (see [Groups](#groups)).
 
 The server listens on all network interfaces and has no authentication, so run it only in a trusted network.
 
@@ -162,14 +162,16 @@ Sent only by the server:
 | `param0/value` - `param5/value`      | Real value of the parameter with an unit, for example `1.25 s`         |
 | `preset`, `type`, `model`            | Raw numbers of the recalled preset (from 0), kind and type of the effect |
 
-## Mute groups
+## Groups
 
-There are 8 groups, each can mute any set of channels (except `main`) at once. A channel can be a member of more groups.
+There are 8 groups, each can mute any set of channels (except `main`) at once and move their faders together. A channel can be a member of more groups.
 
 | Address                | Description                                                             |
 |------------------------|-------------------------------------------------------------------------|
 | `/group/<n>/mute`      | Mute the group (0 or 1)                                                 |
 | `/group/<n>/partial`   | 1 if the group is active, but some of its channels isn't muted, sent only by the server |
+| `/group/<n>/gain`      | Common fader, 0 to 1. Its unity (0.753) means no change of the channels |
+| `/group/<n>/gain/value` | Change of the channels as a text (`-6.0 dB`), sent only by the server  |
 | `/group/<n>/<channel>` | Membership of the channel in the group (0 or 1)                         |
 | `/group/<n>/label`     | Name of the group, sent only by the server                              |
 | `/group/<n>/members`   | Names of its channels as a text, empty for an empty group, sent only by the server |
@@ -186,6 +188,10 @@ the group doesn't control it until the next activation.
 When all its channels are unmuted manually, the group becomes inactive.
 The state of the group mutes isn't saved. A group whose channels are all muted when the server starts becomes active,
 and a group switched on with all channels muted already takes them over, so switching it off unmutes them.
+
+The common fader adds the same number of dB to all channels of the group. It remembers their original levels, so the ratio of
+the channels returns even after some of them reached the end of the range. When a channel is moved manually, its new level is
+used. Changes of more groups with the same channel are added. The positions aren't saved, all faders start at unity.
 
 The file is created by the first save. Names can be changed just by editing the file, use the load action to apply them.
 Save changes made in the client before editing. Saving rewrites the whole file, including comments.

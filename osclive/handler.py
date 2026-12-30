@@ -1,3 +1,4 @@
+import math
 import re
 import threading
 import time
@@ -97,6 +98,7 @@ class SLClientHandler(DispatchedOSCRequestHandler):
 
         for i in range(len(self.groups.groups)):
             self.map(f"/group/{i + 1}/mute", self.group_mute_handler, i)
+            self.map(f"/group/{i + 1}/gain", self.group_gain_handler, i)
             for channel in self.groups.channels:
                 self.map(f"/group/{i + 1}/{channel}", self.group_member_handler, i, channel)
         self.map("/group/save", self.group_action_handler, self.groups.save)
@@ -125,7 +127,7 @@ class SLClientHandler(DispatchedOSCRequestHandler):
             self.send_message("/channel/%s/label" % ch, self.channel_name(ch))
 
         for path, group_value in self.groups.state():
-            self.send_message(f"/group/{path}", group_value)
+            self.group_update_handler(path, group_value, False)
         for i in range(len(self.groups.groups)):
             self.send_group_info(i)
 
@@ -247,10 +249,14 @@ class SLClientHandler(DispatchedOSCRequestHandler):
             elif ctrl.startswith("param"):
                 self.send_fx_value(channel, int(ctrl[len("param"):]))
 
-    def group_update_handler(self, path: str, value: float | str) -> None:
+    def group_update_handler(self, path: str, value: float | str, send_info: bool = True) -> None:
         self.send_message(f"/group/{path}", value)
         index, _, item = path.partition("/")
-        if item == "partial" or item in self.groups.channels:
+        if item == "gain":
+            offset = self.groups.groups[int(index) - 1].offset
+            text = "-∞ dB" if offset == -math.inf else "%+.1f dB" % offset if offset else "0 dB"
+            self.send_message(f"/group/{path}/value", text)
+        elif send_info and (item == "partial" or item in self.groups.channels):
             self.send_group_info(int(index) - 1)
 
     def send_group_info(self, index: int) -> None:
@@ -267,6 +273,9 @@ class SLClientHandler(DispatchedOSCRequestHandler):
 
     def group_mute_handler(self, addr: str, index: int, value: float = 0) -> None:
         self.groups.set_mute(index, value >= 0.5)
+
+    def group_gain_handler(self, addr: str, index: int, value: float = 0) -> None:
+        self.groups.set_gain(index, value)
 
     def group_member_handler(self, addr: str, index: int, channel: str, value: float = 0) -> None:
         self.groups.set_member(index, channel, value >= 0.5)

@@ -1,3 +1,4 @@
+import bisect
 import math
 
 from typing import Callable, Union
@@ -162,9 +163,33 @@ _EQ_FREQS = (33, 39, 47, 57, 68, 82, 98, 118, 141, 170, 203, 244, 293, 352, 422,
              1260, 1512, 1814, 2177, 2613, 3135, 3762, 4514, 5417, 6501, 7801, 9361, 11233, 13480, 16176, 19411, 20000)
 
 
-def _fader(raw: int) -> str:
+def _fader_gain(raw: int) -> float:
     # The lowest positions are silent
-    return _text_db((raw - 6) * _curve(_FADER, raw) / 2**18 if raw > 6 else 0)
+    return (raw - 6) * _curve(_FADER, raw) / 2**18 if raw > 6 else 0
+
+
+def _fader(raw: int) -> str:
+    return _text_db(_fader_gain(raw))
+
+
+# Gain in dB for each raw position of the fader, it's increasing
+_FADER_DB = [20 * math.log10(_fader_gain(raw)) if raw > 6 else -math.inf for raw in range(256)]
+FADER_UNITY = 192 / 255
+
+
+def fader_to_db(value: float) -> float:
+    return _FADER_DB[_raw_value(value)]
+
+
+def db_to_fader(db: float) -> float:
+    """The nearest position of the fader, limited to its range"""
+    i = bisect.bisect_left(_FADER_DB, db)
+    if i > 255:
+        return 1.0
+    if i > 7 and db - _FADER_DB[i - 1] < _FADER_DB[i] - db:
+        i -= 1
+    # Below the lowest audible position
+    return 0.0 if i <= 7 and db < _FADER_DB[7] else i / 255
 
 
 def _send(raw: int) -> str:

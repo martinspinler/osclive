@@ -1,9 +1,12 @@
+import math
 import os
+import threading
 
 from typing import Any, Callable
 
 from .studiolive import SLRemote
 from .studiolive.backend import SLValue
+from .studiolive.studiolive1602 import FADER_UNITY, db_to_fader, fader_to_db
 
 GROUP_COUNT = 8
 
@@ -16,18 +19,25 @@ class SLGroup:
         self.channels: set[str] = channels or set()
         self.mute = False
         self.partial = False  # Active, but some member isn't muted
+        self.gain: float = FADER_UNITY  # Position of the common fader
+        self.offset = 0.0  # The same in dB
 
 
 class SLGroups:
-    """Mute groups with members editable at runtime
+    """Groups of channels with a common mute and fader, members are editable at runtime
 
-    The mixer has just one mute bit per channel, so the channels muted by
+    Mute: the mixer has just one mute bit per channel, so the channels muted by
     a group must be tracked here: a group unmutes only the channels which it
     has muted, and only if no other active group holds them.
 
     Exception: when all members are already muted, the group takes them over.
     So the channels which stayed muted after a restart can be unmuted by
     switching the group on and off.
+
+    Fader: it adds the same number of dB to all members, like a VCA. The level of
+    each channel without the groups is remembered, so the ratio of the members is
+    kept even if some of them reached the end of the range or silence. A manual
+    change of the channel sets a new level. Offsets of more groups are added.
     """
 
     def __init__(self, sl: SLRemote, filename: str | None = None) -> None:
@@ -44,6 +54,20 @@ class SLGroups:
         self._lock = sl.backend.control_lock
         self._updating = False
 
+        # Level of the channel in dB without the groups, only for channels moved by them
+        self._base: dict[str, float] = {}
+        # The last value written by the fader thread, to recognize it from manual changes
+        self._written: dict[str, float] = {}
+        # Writing is slow (about 20 ms per channel), so it has a thread which always
+        # uses the latest position and skips the older ones. The request must not wait
+        # for the main lock, which is held during the write.
+        self._request_lock = threading.Lock()
+        self._requested: dict[int, float] = {}
+        self._gain_event = threading.Event()
+        self._gain_idle = threading.Condition(self._lock)
+        self._gain_pending = False
+        threading.Thread(target=self._gain_process, daemon=True).start()
+
         if filename and os.path.exists(filename):
             self.groups = self._read(filename)
 
@@ -57,6 +81,7 @@ class SLGroups:
                 ret.append((f"{i + 1}/label", group.name))
                 ret.append((f"{i + 1}/mute", int(group.mute)))
                 ret.append((f"{i + 1}/partial", int(group.partial)))
+                ret.append((f"{i + 1}/gain", group.gain))
                 ret += [(f"{i + 1}/{ch}", int(ch in group.channels)) for ch in self.channels]
             ret.append(("modified", int(self.modified)))
             return ret
@@ -90,6 +115,69 @@ class SLGroups:
             self._notify(f"{index + 1}/mute", int(mute))
             self._update_partial()
 
+    def set_gain(self, index: int, value: float) -> None:
+        """Move the common fader, the members follow it asynchronously"""
+        with self._request_lock:
+            self._requested[index] = max(0.0, min(1.0, value))
+            self._gain_pending = True
+            self._gain_event.set()
+
+    def _apply_requests(self) -> None:
+        with self._request_lock:
+            requested, self._requested = self._requested, {}
+
+        for index, value in requested.items():
+            group = self.groups[index]
+            group.gain = value
+            offset = fader_to_db(value)
+            # Unity is hard to hit exactly
+            group.offset = 0.0 if abs(offset) < 0.35 else offset
+            for ch in group.channels:
+                if ch not in self._base:
+                    # Not moved yet, so all other offsets are zero
+                    self._base[ch] = fader_to_db(self.sl.get_control(ch, "gain"))
+            self._notify(f"{index + 1}/gain", value)
+
+    def wait_gain(self, timeout: float = 5) -> bool:
+        """Wait until all channels are at their positions"""
+        with self._gain_idle:
+            return self._gain_idle.wait_for(lambda: not self._gain_pending, timeout)
+
+    def _offset(self, channel: str) -> float:
+        return sum(g.offset for g in self.groups if channel in g.channels)
+
+    def _gain_process(self) -> None:
+        while True:
+            self._gain_event.wait()
+            self._gain_event.clear()
+            for ch in self.channels:
+                # Let others in between the channels
+                with self._lock:
+                    self._apply_requests()
+                    if ch not in self._base:
+                        continue
+                    offset = self._offset(ch)
+                    value = db_to_fader(self._base[ch] + offset)
+                    if offset == 0:
+                        del self._base[ch]
+                    if value != db_to_fader(fader_to_db(self.sl.get_control(ch, "gain"))):
+                        self._written[ch] = value
+                        self.sl.set_control(ch, "gain", value)
+            with self._gain_idle, self._request_lock:
+                # A request during the round has set the event again
+                if not self._gain_event.is_set():
+                    self._gain_pending = False
+                    self._gain_idle.notify_all()
+
+    def _rebase(self, channel: str) -> None:
+        """Take the current level of the channel as the right one with the current offsets"""
+        offset = self._offset(channel)
+        if offset == 0:
+            self._base.pop(channel, None)
+        else:
+            level = fader_to_db(self.sl.get_control(channel, "gain"))
+            self._base[channel] = level - offset if offset > -math.inf else level
+
     def set_member(self, index: int, channel: str, member: bool) -> None:
         with self._lock:
             group = self.groups[index]
@@ -101,6 +189,8 @@ class SLGroups:
                 else:
                     group.channels.remove(channel)
                     self._release(index, channel)
+                # The level of the channel doesn't change
+                self._rebase(channel)
                 self._set_modified(True)
             self._notify(f"{index + 1}/{channel}", int(member))
             self._update_partial()
@@ -146,7 +236,11 @@ class SLGroups:
 
             for i in range(len(self.groups)):
                 self.set_mute(i, False)
+            # The faders start from the current levels
             self.groups = groups
+            self._base.clear()
+            with self._request_lock:
+                self._requested.clear()
             self.modified = False
             for path, value in self.state():
                 self._notify(path, value)
@@ -210,6 +304,12 @@ class SLGroups:
                 self.sl.set_control(channel, "mute", 0)
 
     def _control_handler(self, channel: str, control: str, value: SLValue) -> None:
+        if control == "gain" and channel in self.channels:
+            with self._lock:
+                # The mixer returns the value rounded to its resolution
+                if abs(self._written.get(channel, -1) - value) > 0.5 / 255:
+                    self._written.pop(channel, None)
+                    self._rebase(channel)
         if control != "mute":
             return
 
