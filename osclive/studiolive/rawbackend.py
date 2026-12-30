@@ -35,7 +35,8 @@ def _val_from_nibble_pair(data: list[int], dataType: type[SLType]) -> float:
 
 def _val_to_nibble_pair(value: float, dataType: type[SLType]) -> list[int]:
     if dataType in [SLTypeFloat, SLTypeGain]:
-        value = value * 255
+        # Rounded, so 0.5 is the exact center (128) and the read values are written back unchanged
+        value = value * 255 + 0.5
     value = max(0, min(255, int(value)))
     return [(value >> 4) & 0x0F, (value >> 0) & 0x0F]
 
