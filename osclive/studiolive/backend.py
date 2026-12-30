@@ -71,7 +71,8 @@ class SLBackend:
             self.update_thread.join()
 
     def _update_levels(self) -> None:
-        for callback in self.listener.level_callbacks:
+        # A copy, a disconnected client is removed from another thread
+        for callback in list(self.listener.level_callbacks):
             callback()
 
     def set_control(self, ch: SLChannel, control: str, value: SLValue) -> None:
@@ -86,7 +87,7 @@ class SLBackend:
             if not ch.name.startswith("_") and not control.startswith("_"):
                 if self.debug:
                     print("StudioLive: Upd %-8s %-14s = %.3f" % (ch.name + ":", control, value))
-                for callback in self.listener.update_callbacks:
+                for callback in list(self.listener.update_callbacks):
                     callback(ch.name, control, value)
             return True
 

@@ -54,7 +54,8 @@ class SLRemote(SLListener):
         with self.backend.control_lock:
             ch.ctrls[control] = value
 
-            for callback in self.update_callbacks:
+            # A copy, a disconnected client is removed from another thread
+            for callback in list(self.update_callbacks):
                 callback(ch.name, control, value)
 
             self.backend.set_control(ch, control, value)
