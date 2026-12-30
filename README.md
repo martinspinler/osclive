@@ -204,3 +204,4 @@ groups:
 |--------------------|--------------------------------------------------------------------------|
 | `/init`            | Request to send the current state again, without arguments                |
 | `/connection_ping` | Sent by the server, alternates true and false while the mixer is connected |
+| `/mixer_connected` | Sent by the server every second: 1 if the mixer responds, otherwise 0. The server isn't available when it stops coming |

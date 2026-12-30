@@ -1,4 +1,6 @@
 import re
+import threading
+import time
 
 from typing import Callable
 
@@ -8,6 +10,9 @@ from .groups import SLGroups
 
 from .osc import OscValue
 from .osc.server import DispatchedOSCRequestHandler
+
+
+MIXER_TIMEOUT = 3  # seconds without levels, the mixer sends them all the time
 
 
 class SLClientHandler(DispatchedOSCRequestHandler):
@@ -36,6 +41,7 @@ class SLClientHandler(DispatchedOSCRequestHandler):
         self.peaks: dict[str, float] = {ch: 0 for ch in self.all_channels}
 
         self.connection_ping = 0
+        self.last_level = time.monotonic()
 
         self.sl.add_update_callback(self.sl_control_handler)
         self.sl.level_callbacks.append(self.sl_level_handler)
@@ -44,7 +50,17 @@ class SLClientHandler(DispatchedOSCRequestHandler):
         self.init_dispatcher()
         self.init()
 
+        self._finished = threading.Event()
+        threading.Thread(target=self._send_mixer_state, daemon=True).start()
+
+    def _send_mixer_state(self) -> None:
+        """Tell the client regularly that the server works, even without the mixer"""
+        while not self._finished.wait(1):
+            alive = time.monotonic() - self.last_level < MIXER_TIMEOUT
+            self.send_message("/mixer_connected", int(alive))
+
     def finish(self) -> None:
+        self._finished.set()
         self.sl.remove_update_callback(self.sl_control_handler)
         self.sl.level_callbacks.remove(self.sl_level_handler)
         self.groups.callbacks.remove(self.group_update_handler)
@@ -182,6 +198,10 @@ class SLClientHandler(DispatchedOSCRequestHandler):
         self.send_message("/fx/%s/param%d/value" % (self.fx[fx], i), text)
 
     def sl_level_handler(self) -> None:
+        self.last_level = time.monotonic()
+        self.send_levels()
+
+    def send_levels(self) -> None:
         with self.bundle():
             self.connection_ping += 1
             if self.connection_ping >= 16:
@@ -274,7 +294,7 @@ class SLClientHandler(DispatchedOSCRequestHandler):
 
         if ctrl == "peak_reset":
             self.peaks[ch] = -1
-            self.sl_level_handler()
+            self.send_levels()
 
         if ch == "geq0" and ctrl == "reset":
             for i, ctrl in enumerate(self._get_freqs(ch)):

@@ -122,6 +122,43 @@ function onReceiveOSC(msg, connections)
     return false
 end"""
 
+    # Green = blinks by the ping, orange = the mixer doesn't respond, red = no connection with the server.
+    # Nothing comes to blink by for the last two, so they have a timer.
+    script_connection = """
+local last = getMillis()
+local mixer = true
+local shown = "ok"
+local blink = 0
+
+local function show(state)
+    if state == shown then return end
+    shown = state
+    self.color = state == "ok" and Color({ok}) or state == "mixer" and Color({mixer}) or Color({server})
+    self.values.x = 1
+    blink = getMillis()
+end
+
+function onReceiveOSC(msg, connections)
+    last = getMillis()
+    local state = msg[1] == "/mixer_connected"
+    if state then
+        mixer = msg[2][1].value >= 0.5
+    end
+    show(mixer and "ok" or "mixer")
+    return state
+end
+
+function update()
+    local now = getMillis()
+    if now - last > 3500 then
+        show("server")
+    end
+    if shown ~= "ok" and now - blink >= 500 then
+        blink = now
+        self.values.x = 1 - self.values.x
+    end
+end"""
+
     # Background of the channel name, colored by its state
     script_channel_state = """
 local muted, solo = false, false
@@ -730,8 +767,11 @@ end""" % (positions, [name for name, *_ in pages_cfg].index("channel"))))
         if initfn:
             initfn(page, resizeFrame(pager.getFrame(), h=-40))
 
-    # Blinks while the mixer is connected. It covers the edge of the last tab.
-    template.createElement(CT.BUTTON, 'connection_ping', (dim.SW-24, 0, 24, 40), md(interactive=0, color=colors.green)).createOSCDP()
+    # State of the connection. It covers the edge of the last tab.
+    e = template.createElement(CT.BUTTON, 'connection_ping', (dim.SW-24, 0, 24, 40), md(interactive=0, color=colors.green))
+    e.createReceiver("/connection_ping", "/mixer_connected")
+    e.createProperty(pf.build("script", ElementTOSC.script_connection.format(
+        ok=luaColor(colors.green), mixer=luaColor(colors.orange), server=luaColor(colors.red))))
 
     tosc.write(root, args.output)
 
