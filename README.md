@@ -135,6 +135,28 @@ Sent only by the server:
 | `/channel/geq0/enable`                     | Enable                                          |
 | `/channel/geq0/reset`                      | Action: set all bands to flat                   |
 
+## FX processors
+
+`/fx/<a|b>/<control>`, not available with the UC backend.
+
+| Control                         | Description                                                                   |
+|---------------------------------|-------------------------------------------------------------------------------|
+| `param0` - `param5`             | Parameters of the effect, 0 to 1                                              |
+| `effect/0` - `effect/12`        | Select the effect by a message with any value, the server sends 1 for the selected one and 0 for others |
+
+The effects are numbered in this order: Ambience, Small Room, Bright Room, Small Hall, Bright Hall, Warm Hall,
+Gated Hall, Large Hall, Plate, Mono Delay, Filter Delay, Stereo Delay and Ping-Pong Delay. The parameters keep
+their positions when the effect is changed.
+
+Sent only by the server:
+
+| Control                              | Description                                                            |
+|--------------------------------------|------------------------------------------------------------------------|
+| `name`                               | Name of the effect                                                     |
+| `param0/label` - `param5/label`      | Name of the parameter, empty when the effect doesn't use it            |
+| `param0/value` - `param5/value`      | Real value of the parameter with an unit, for example `1.25 s`         |
+| `preset`, `type`, `model`            | Raw numbers of the recalled preset (from 0), kind and type of the effect |
+
 ## Other
 
 | Address            | Description                                                              |

@@ -78,6 +78,11 @@ class SLBackend:
     def set_control(self, ch: SLChannel, control: str, value: SLValue) -> None:
         pass
 
+    def set_controls(self, ch: SLChannel, values: dict[str, SLValue]) -> None:
+        """Set more controls, at once if the backend can do it"""
+        for control, value in values.items():
+            self.set_control(ch, control, value)
+
     def _update_control(self, ch: SLChannel, control: str, value: SLValue) -> bool:
         with self.control_lock:
             if ch.ctrls[control] == value:

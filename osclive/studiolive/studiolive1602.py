@@ -127,6 +127,100 @@ SL1602CtrlsFx_raw1394: RawControlDict = {
 }
 
 
+@dataclass(frozen=True)
+class FxParam:
+    """Parameter of an effect: its label, format of the value and the curve.
+
+    The curve has 9 points, which split the raw range 0 - 255 to 8 equal linear segments.
+    """
+    label: str
+    fmt: str
+    points: tuple[float, ...]
+
+    def value(self, control: float) -> float:
+        """Real value for the control value 0 - 1."""
+        # The mixer gets a truncated byte, the epsilon is for values which were read from it
+        raw = max(0, min(255, int(control * 255 + 1e-6)))
+        if raw == 255:
+            raw = 256
+        segment = min(raw // 32, 7)
+        frac = raw / 32 - segment
+        return self.points[segment] * (1 - frac) + self.points[segment + 1] * frac
+
+    def text(self, control: float) -> str:
+        return self.fmt % self.value(control)
+
+
+def _decay(*points: float) -> FxParam:
+    return FxParam("Decay", "%.2f s", points)
+
+
+def _predelay(*points: float) -> FxParam:
+    return FxParam("Pre Dly", "%.1f ms", points)
+
+
+def _early(*points: float) -> FxParam:
+    return FxParam("Erly Ref", "%.1f dB", points)
+
+
+def _time_x(label: str) -> FxParam:
+    return FxParam(label, "%.2f", (0.25, 1 / 3, 0.5, 0.75, 1.0, 1.2, 1.4, 1.7, 2.0))
+
+
+def _feedback(label: str) -> FxParam:
+    return FxParam(label, "%.2f", (0.0, 0.015, 0.0625, 0.14, 0.25, 0.4, 0.56, 0.75, 0.95))
+
+
+_TIME = FxParam("Time", "%.0f ms", (5, 165, 325, 485, 645, 805, 965, 1125, 1285))
+_SPREAD = FxParam("L-R Spread", "%.2f", (0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0))
+
+# FX type/model -> display name and the parameters it uses, the remaining slots are unused.
+FX_MODELS: dict[tuple[int, int], tuple[str, list[FxParam]]] = {
+    (0, 0): ("AMBIENCE", [
+        _decay(0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1)]),
+    (0, 1): ("SMALL ROOM", [
+        _decay(0.4, 0.5, 0.6, 0.7, 0.8, 1.0, 1.2, 1.4, 1.6),
+        _predelay(1, 3, 6, 9, 12, 18, 24, 30, 40),
+        _early(-25, -22.5, -20, -17.5, -15, -13, -11, -9, -8)]),
+    (0, 2): ("BRIGHT ROOM", [
+        _decay(0.5, 0.6, 0.7, 0.85, 1.0, 1.2, 1.4, 1.6, 1.8),
+        _predelay(1, 3, 6, 9, 12, 18, 24, 30, 40),
+        _early(-22, -20.5, -19, -17.5, -16, -14.5, -13, -11.5, -10)]),
+    (0, 3): ("SMALL HALL", [
+        _decay(0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2),
+        _predelay(1, 5, 10, 15, 20, 27, 34, 42, 50),
+        _early(-35, -31, -28, -25, -22, -20, -18, -16, -15)]),
+    (0, 4): ("BRIGHT HALL", [
+        _decay(0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2, 2.4),
+        _predelay(1, 6, 12, 18, 24, 30, 40, 50, 60),
+        _early(-35, -31, -28, -26, -22, -20, -18, -16, -15)]),
+    (0, 5): ("WARM HALL", [
+        _decay(0.8, 1.0, 1.2, 1.4, 1.6, 1.85, 2.1, 2.25, 2.5),
+        _predelay(10, 20, 30, 40, 50, 50, 60, 80, 100),
+        _early(-40, -37.5, -35, -32.5, -30, -27.5, -25, -22.5, -20)]),
+    (0, 6): ("GATED HALL", [
+        _decay(0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.4, 1.6, 1.8),
+        _predelay(5, 13, 20, 30, 40, 50, 60, 70, 80)]),
+    (0, 7): ("LARGE HALL", [
+        _decay(1.4, 1.6, 1.8, 2.1, 2.4, 2.7, 3.2, 4.0, 5.0),
+        _predelay(4, 11, 18, 26, 35, 48, 65, 78, 90),
+        _early(-40, -37.5, -35, -32.5, -30, -27.5, -25, -22.5, -20)]),
+    (0, 8): ("PLATE", [
+        _decay(0.5, 0.65, 0.85, 1.1, 1.4, 1.8, 2.4, 3.0, 4.0),
+        _predelay(1, 2, 5, 7.5, 10, 17.5, 25, 32.5, 40)]),
+    (1, 0): ("MONO DELAY", [_TIME, _time_x("Time X"), _feedback("FeedBack")]),
+    (1, 1): ("FILTER DELAY", [
+        _TIME, _time_x("Time X"), _feedback("FeedBack"),
+        FxParam("F_Freq", "%.0f Hz", (100, 200, 320, 500, 800, 1200, 1700, 2300, 3000)),
+        FxParam("F_Gain", "%.1f dB", (0, 3, 6, 9, 12, 15, 18, 21, 24)),
+        FxParam("F_Q", "%.2f", (0.2, 0.3, 0.4, 0.5, 0.7, 0.9, 1.2, 1.55, 2.0))]),
+    (1, 2): ("STEREO DELAY", [
+        _TIME, _time_x("Time1 X"), _time_x("Time2 X"),
+        _feedback("FeedBack1"), _feedback("FeedBack2"), _SPREAD]),
+    (1, 3): ("PING-PONG DELAY", [
+        _TIME, _time_x("Ping X"), _time_x("Pong X"), _feedback("Feedback"), _SPREAD]),
+}
+
 SL1602CtrlsMidiConfig_raw1394: RawControlDict = {
     "control_mode":     SLShortInt(3),
     "channel":          SLNibblePair(4, SLTypeInt),

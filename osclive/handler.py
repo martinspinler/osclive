@@ -1,6 +1,7 @@
 import re
 
 from .studiolive import SLRemote
+from .studiolive.studiolive1602 import FX_MODELS
 
 from .osc import OscValue
 from .osc.server import DispatchedOSCRequestHandler
@@ -22,6 +23,9 @@ class SLClientHandler(DispatchedOSCRequestHandler):
         self.auxs = [n for n in channels if re.match("^aux", n)]
         self.fxs = [n for n in channels if re.match("^fx[a-z]", n)]
         self.all_channels = self.inputs + self.auxs + self.fxs + ["main"]
+
+        # FX processors (fx0 = FX A, fx1 = FX B), exposed under /fx/a and /fx/b
+        self.fx = {n: x for n, x in (("fx0", "a"), ("fx1", "b")) if n in self.sl.channels}
 
         self.peaks: dict[str, float] = {ch: 0 for ch in self.all_channels}
 
@@ -61,10 +65,11 @@ class SLClientHandler(DispatchedOSCRequestHandler):
                 self.map("/channel/%s/%s" % (ch, ctrl), self.channel_control_handler, ch, ctrl)
             for ctrl in ["reset"]:
                 self.map("/channel/%s/%s" % (ch, ctrl), self.channel_control_extra_handler, ch, ctrl)
-        # TODO
-        #for i in ["fx0"]:
-        #    for ctrl in ["param%d"%i for i in range(6)]:
-        #        self.map("/fx/%s"%(ctrl), self.common_channel_handler, i, ctrl)
+        for fx, x in self.fx.items():
+            for i in range(6):
+                self.map("/fx/%s/param%d" % (x, i), self.channel_control_handler, fx, "param%d" % i)
+            for i, effect in enumerate(FX_MODELS):
+                self.map("/fx/%s/effect/%d" % (x, i), self.fx_effect_handler, fx, effect)
 
         self.map("/init", self._init)
 
@@ -107,6 +112,43 @@ class SLClientHandler(DispatchedOSCRequestHandler):
                 value = self.sl.get_control(ch, ctrl)
                 self.send_message("/channel/%s/%s" % (ch, ctrl), value)
 
+        for fx in self.fx:
+            self.send_fx(fx)
+
+    def _get_effect(self, fx: str) -> tuple[int, int]:
+        return int(self.sl.get_control(fx, "type") or 0), int(self.sl.get_control(fx, "model") or 0)
+
+    def send_fx(self, fx: str) -> None:
+        """Send the complete state of the FX processor."""
+        x = self.fx[fx]
+        for ctrl in ("preset", "type", "model"):
+            self.send_message("/fx/%s/%s" % (x, ctrl), self.sl.get_control(fx, ctrl))
+        for i in range(6):
+            self.send_message("/fx/%s/param%d" % (x, i), self.sl.get_control(fx, "param%d" % i))
+        self.send_fx_effect(fx)
+
+    def send_fx_effect(self, fx: str) -> None:
+        """Send everything what depends on the selected effect.
+
+        Unused parameters have an empty label and value.
+        """
+        x = self.fx[fx]
+        selected = self._get_effect(fx)
+        for i, effect in enumerate(FX_MODELS):
+            self.send_message("/fx/%s/effect/%d" % (x, i), int(effect == selected))
+
+        name, params = FX_MODELS.get(selected, ("", []))
+        self.send_message("/fx/%s/name" % x, name)
+        for i in range(6):
+            self.send_message("/fx/%s/param%d/label" % (x, i), params[i].label if i < len(params) else "")
+            self.send_fx_value(fx, i)
+
+    def send_fx_value(self, fx: str, i: int) -> None:
+        """Send the real value of the parameter as a text with an unit."""
+        _, params = FX_MODELS.get(self._get_effect(fx), ("", []))
+        text = params[i].text(self.sl.get_control(fx, "param%d" % i)) if i < len(params) else ""
+        self.send_message("/fx/%s/param%d/value" % (self.fx[fx], i), text)
+
     def sl_level_handler(self) -> None:
         with self.bundle():
             self.connection_ping += 1
@@ -147,11 +189,25 @@ class SLClientHandler(DispatchedOSCRequestHandler):
             if ctrl in ["enable"]:
                 self.send_message("/channel/%s/%s" % (channel, ctrl), value)
 #
-#        if channel == "fx0":
-#            self.send_message("/fx/%s" % ctrl, value)
+        if channel in self.fx:
+            x = self.fx[channel]
+            self.send_message("/fx/%s/%s" % (x, ctrl), value)
+            if ctrl in ("type", "model"):
+                self.send_fx_effect(channel)
+            elif ctrl.startswith("param"):
+                self.send_fx_value(channel, int(ctrl[len("param"):]))
 
     def channel_control_handler(self, addr: str, ch: str, ctrl: str, value: float = 0) -> None:
         self.sl.set_control(ch, ctrl, value)
+
+    def fx_effect_handler(self, addr: str, fx: str, effect: tuple[int, int], value: float = 0) -> None:
+        """Select the effect, the parameters keep their positions."""
+        with self.sl.backend.control_lock:
+            if effect == self._get_effect(fx):
+                # The client could have switched the button of the selected effect off
+                self.send_fx_effect(fx)
+            else:
+                self.sl.set_controls(fx, {"type": effect[0], "model": effect[1]})
 
     def channel_control_extra_handler(self, addr: str, ch: str, ctrl: str, value: OscValue = 0) -> None:
         if ctrl == "panreset":

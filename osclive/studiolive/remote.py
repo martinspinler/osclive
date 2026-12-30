@@ -59,3 +59,17 @@ class SLRemote(SLListener):
                 callback(ch.name, control, value)
 
             self.backend.set_control(ch, control, value)
+
+    def set_controls(self, channel: str, values: dict[str, SLValue]) -> None:
+        """Set more controls of a channel at once. The values aren't limited to the range 0 - 1."""
+        assert channel in self.channels, "Unknown channel %s" % channel
+        ch = self.channels[channel]
+
+        with self.backend.control_lock:
+            ch.ctrls.update(values)
+
+            for control, value in values.items():
+                for callback in list(self.update_callbacks):
+                    callback(ch.name, control, value)
+
+            self.backend.set_controls(ch, values)

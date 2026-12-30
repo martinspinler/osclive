@@ -392,21 +392,25 @@ class SLRawBackend(SLBackend):
         return False
 
     def set_control(self, ch: SLChannel, control: str, value: SLValue) -> None:
+        self.set_controls(ch, {control: value})
+
+    def set_controls(self, ch: SLChannel, values: dict[str, SLValue]) -> None:
         assert isinstance(ch, RawChannel)
         if len(ch.raw) != ch.info.length:
             print("StudioLive: Channel %s is not loaded yet, request ignored" % ch.name)
             return
 
-        pos = ch.info.ctrls[control]
-        b = pos.byte - ch.info.offset
-        if isinstance(pos, SLNibblePair):
-            ch.raw[b:b + 2] = _val_to_nibble_pair(value, pos.dataType)
-        elif isinstance(pos, SLShortInt):
-            ch.raw[b:b + 1] = [int(value)]
-        elif isinstance(pos, SLBit):
-            _set_bit_val(ch.raw, b, pos.bit, value >= 0.5)
-        else:
-            print("StudioLive: Unknown control type")
+        for control, value in values.items():
+            pos = ch.info.ctrls[control]
+            b = pos.byte - ch.info.offset
+            if isinstance(pos, SLNibblePair):
+                ch.raw[b:b + 2] = _val_to_nibble_pair(value, pos.dataType)
+            elif isinstance(pos, SLShortInt):
+                ch.raw[b:b + 1] = [int(value)]
+            elif isinstance(pos, SLBit):
+                _set_bit_val(ch.raw, b, pos.bit, value >= 0.5)
+            else:
+                print("StudioLive: Unknown control type")
 
         try:
             self._wr_channel(ch)
